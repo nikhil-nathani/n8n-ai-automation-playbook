@@ -1,0 +1,950 @@
+{
+  "name": "01 - Lead Intake & AI Qualification",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Lead intake and qualification\nWebsite forms, landing pages and marketplace inquiry forwarders POST to `/webhook/lead-intake` (header auth).\n\n1. Normalise the payload: Indonesian phone numbers to +62, budgets like \"5jt\" or \"Rp 5.000.000\" to integer Rupiah. Drop bots via a honeypot field.\n2. Answer **202** immediately so the form never waits on the LLM.\n3. Claude Haiku scores fit and intent against a JSON schema. Leads can write in Bahasa Indonesia or English.\n4. Upsert into Postgres `leads` (system of record) and mirror to Google Sheets for the sales admin.\n5. Hot leads ping the sales group, warm leads post silently, failures go to ops for manual review.\n\nEdit **Config** first. Docs: `docs/01-lead-qualification.md`",
+        "height": 460,
+        "width": 500,
+        "color": 5
+      },
+      "id": "3acc2e32-ade3-4776-ae84-5c687796ebf1",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Intake\nInvalid payloads get **422** with reasons, so the website can show them. Valid ones get **202** and the rest runs after the HTTP response is sent.",
+        "height": 500,
+        "width": 700,
+        "color": 7
+      },
+      "id": "1bd4181f-9540-479f-a8aa-fe07dcc276d7",
+      "name": "Note: Intake",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "lead-intake",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "958716e4-60e6-4729-adeb-975ca4701d4e",
+      "name": "Lead Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "16fabe2b-c71e-4be1-a1a5-7452a3f02d63",
+      "credentials": {
+        "httpHeaderAuth": {
+          "name": "Lead webhook header auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "04d70d5a-aaaf-411e-ae5e-cc6cb05d8c55",
+              "name": "company_context",
+              "value": "We implement workflow automation for Indonesian SMEs (distribution, F&B groups, clinics, logistics). Ideal customer: 20-300 staff, owner or operations/finance head, manual admin work in spreadsheets and WhatsApp, budget from Rp 15 juta per project.",
+              "type": "string"
+            },
+            {
+              "id": "9a185ea8-5b2f-46da-aac1-03fc569cd919",
+              "name": "staff_language",
+              "value": "English",
+              "type": "string"
+            },
+            {
+              "id": "ddf201cd-3bea-4ed9-a5c7-c452190ab3cf",
+              "name": "usd_to_idr",
+              "value": 16000,
+              "type": "number"
+            },
+            {
+              "id": "854036d6-0944-40ba-a7cd-12485b1a245f",
+              "name": "sales_chat_id",
+              "value": "REPLACE_WITH_SALES_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "ca3546a7-6694-47c4-a74b-d2bb4bcc0f45",
+              "name": "ops_chat_id",
+              "value": "REPLACE_WITH_OPS_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "8ebbb186-cc5d-4990-a78a-52a99a170c1c",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "7cba19ed-82ea-4b3a-a1fb-ceabd8badf07",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reject junk here so it never costs LLM tokens.\nconst FREE_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.id', 'hotmail.com', 'outlook.com', 'icloud.com', 'ymail.com']);\nconst clean = (v, max = 300) => String(v ?? '').replace(/\\s+/g, ' ').trim().slice(0, max);\n\n// \"Rp 5.000.000\", \"5jt\", \"10 juta\", \"750rb\", \"1,5 M\", \"USD 2000\" -> integer Rupiah (null if unknown).\n// Indonesian notation uses \".\" for thousands and \",\" for decimals; \"M\" is miliar (10^9).\n// Ranges such as \"15-20jt\" resolve to the lower bound.\nfunction parseIdr(raw, usdRate) {\n  const s = clean(raw, 80).toLowerCase();\n  if (!s) return null;\n  const isUsd = /usd|\\$|dollar/.test(s);\n  const m = s.replace(/rp\\.?|idr|usd|\\$/g, '').match(/(\\d[\\d.,]*)(?:\\s*-\\s*\\d[\\d.,]*)?\\s*(miliar|milyar|m|juta|jt|ribu|rb|k)?\\b/);\n  if (!m) return null;\n  let num = m[1];\n  num = /,\\d{1,2}$/.test(num) ? num.replace(/\\./g, '').replace(',', '.') : num.replace(/[.,](?=\\d{3}\\b)/g, '');\n  let value = parseFloat(num);\n  if (Number.isNaN(value)) return null;\n  const unit = m[2] ?? '';\n  if (['miliar', 'milyar', 'm'].includes(unit)) value *= 1e9;\n  else if (['juta', 'jt'].includes(unit)) value *= 1e6;\n  else if (['ribu', 'rb', 'k'].includes(unit)) value *= 1e3;\n  return Math.round(isUsd ? value * usdRate : value);\n}\n\nconst usdRate = Number($('Config').first().json.usd_to_idr);\n\nreturn $input.all().map((item) => {\n  const body = item.json.body ?? {};\n  const email = clean(body.email, 254).toLowerCase();\n  const phone = clean(body.phone ?? body.whatsapp, 30).replace(/[^\\d+]/g, '').replace(/^0/, '+62').replace(/^62/, '+62');\n  const message = clean(body.message, 4000);\n  const errors = [];\n\n  if (!email && !phone) errors.push('email or WhatsApp number is required');\n  if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) errors.push('email is invalid');\n  if (clean(body.website)) errors.push('honeypot field was filled');\n  if (message.length < 5) errors.push('message is too short');\n\n  const domain = email.split('@')[1] ?? '';\n  return {\n    json: {\n      valid: errors.length === 0,\n      errors,\n      lead: {\n        name: clean(body.name, 120),\n        email: email || null,\n        phone: phone || null,\n        is_free_email: FREE_DOMAINS.has(domain),\n        company: clean(body.company, 160),\n        role: clean(body.role, 120),\n        city: clean(body.city, 80),\n        budget_raw: clean(body.budget, 80),\n        budget_idr: parseIdr(body.budget, usdRate),\n        message,\n        source: clean(body.source, 60) || 'website',\n        received_at: new Date().toISOString(),\n      },\n    },\n  };\n});"
+      },
+      "id": "1b3c3989-70c6-4576-a0e8-1d668d264a2d",
+      "name": "Normalize & Validate",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "657227dd-35d0-4836-a3e0-17ba17f5ed52",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "32aa4e4d-a1f5-4fa6-a947-67db0a715a17",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": false, \"errors\": $json.errors } }}",
+        "options": {
+          "responseCode": 422
+        }
+      },
+      "id": "ea2110e6-2c1f-437a-a975-15b3ce665e2b",
+      "name": "Respond 422",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ { \"ok\": true } }}",
+        "options": {
+          "responseCode": 202
+        }
+      },
+      "id": "39659ea0-438d-42be-ada8-a1a97bcee541",
+      "name": "Respond 202",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        880,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Scoring\nBasic LLM Chain with a **Structured Output Parser**: the reply must match the schema (score, tier, reasons, next step).\n\nClaude Haiku: the job is one short JSON object per lead, and a larger model costs more without changing the tier.\n\n3 retries for transient API errors. If it still fails, the **error output** stores the lead as `needs_review` so it is never lost.",
+        "height": 740,
+        "width": 520,
+        "color": 7
+      },
+      "id": "a4ff8e29-df29-43f7-abc3-e83b92e3b5d8",
+      "name": "Note: Scoring",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1040,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Company context:\n{{ $('Config').first().json.company_context }}\n\nLead (JSON):\n{{ JSON.stringify($json.lead, null, 2) }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You qualify inbound B2B leads for a small Indonesian company. Leads write in Bahasa Indonesia, English or a mix of both; read either. Use ONLY the information provided and do not invent facts about the sender's company.\n\nScore 0-100:\n- Fit (0-50): company size, industry and the sender's role compared with the ideal customer profile in the company context. Owners, directors and operations/finance heads score higher. A free email domain lowers confidence but does not disqualify; many Indonesian SMEs run on Gmail.\n- Intent (0-50): a concrete problem, a timeline, a budget, or a request for a quotation (penawaran), demo or meeting scores high. Vague curiosity scores low.\n\nTiers: hot >= 70, warm 40-69, cold < 40.\nJob applications, vendor or SEO pitches, and spam are always cold with a score of 10 or lower.\nbudget_idr is already converted to Rupiah by the workflow; do not re-interpret it.\nWrite reasons and next_step in {{ $('Config').first().json.staff_language }}, at most 3 short reasons."
+            }
+          ]
+        }
+      },
+      "id": "87fb93df-203c-4d30-a9b8-bac00e84196f",
+      "name": "Qualify Lead (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        -80
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-haiku-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Haiku 5.5"
+        },
+        "options": {
+          "maxTokensToSample": 1024
+        }
+      },
+      "id": "1017723d-41fe-402a-a9eb-f718cd5feaf0",
+      "name": "Claude Haiku",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        1100,
+        140
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"score\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"tier\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"hot\",\n        \"warm\",\n        \"cold\"\n      ]\n    },\n    \"detected_language\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"id\",\n        \"en\",\n        \"mixed\"\n      ]\n    },\n    \"intent\": {\n      \"type\": \"string\",\n      \"description\": \"One line: what the lead wants\"\n    },\n    \"reasons\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 3\n    },\n    \"next_step\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"score\",\n    \"tier\",\n    \"detected_language\",\n    \"intent\",\n    \"reasons\",\n    \"next_step\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "id": "e723349b-93f8-4a5b-ae40-f514442ac201",
+      "name": "Lead Score Schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1300,
+        140
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0cede36e-bd7b-4892-a63e-9cd9703804cc",
+              "name": "email",
+              "value": "={{ $('Normalize & Validate').item.json.lead.email }}",
+              "type": "string"
+            },
+            {
+              "id": "972d3928-f261-4fad-abfa-bbe1df888337",
+              "name": "phone",
+              "value": "={{ $('Normalize & Validate').item.json.lead.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "94a200de-4315-4911-a094-e51cc04e423d",
+              "name": "name",
+              "value": "={{ $('Normalize & Validate').item.json.lead.name }}",
+              "type": "string"
+            },
+            {
+              "id": "75546924-cd42-4003-a6ee-63248bee53f2",
+              "name": "company",
+              "value": "={{ $('Normalize & Validate').item.json.lead.company }}",
+              "type": "string"
+            },
+            {
+              "id": "4b816116-b86c-4bf1-a87f-5b91c4d872d3",
+              "name": "role",
+              "value": "={{ $('Normalize & Validate').item.json.lead.role }}",
+              "type": "string"
+            },
+            {
+              "id": "3d249850-c15e-4121-a699-7113f748e492",
+              "name": "city",
+              "value": "={{ $('Normalize & Validate').item.json.lead.city }}",
+              "type": "string"
+            },
+            {
+              "id": "1413e4a3-aa22-4897-a0ee-31ceb0d9525f",
+              "name": "source",
+              "value": "={{ $('Normalize & Validate').item.json.lead.source }}",
+              "type": "string"
+            },
+            {
+              "id": "cfd9ac05-a4aa-4cee-abc9-1001490bd150",
+              "name": "message",
+              "value": "={{ $('Normalize & Validate').item.json.lead.message }}",
+              "type": "string"
+            },
+            {
+              "id": "ff1839a9-3064-44b5-ae73-2b89e1929c97",
+              "name": "budget_idr",
+              "value": "={{ $('Normalize & Validate').item.json.lead.budget_idr }}",
+              "type": "number"
+            },
+            {
+              "id": "dbca78d6-8a9a-4434-af71-118d1626d0c6",
+              "name": "received_at",
+              "value": "={{ $('Normalize & Validate').item.json.lead.received_at }}",
+              "type": "string"
+            },
+            {
+              "id": "6477ff18-f1d8-4389-abda-6ca1caef21a5",
+              "name": "score",
+              "value": "={{ $json.output.score }}",
+              "type": "number"
+            },
+            {
+              "id": "52d561a4-f120-4683-a3aa-707b043fe7ff",
+              "name": "tier",
+              "value": "={{ $json.output.tier }}",
+              "type": "string"
+            },
+            {
+              "id": "252a0d0c-5b58-4126-a89d-4d89b06a0615",
+              "name": "reasons",
+              "value": "={{ ($json.output.reasons ?? []).join('; ') }}",
+              "type": "string"
+            },
+            {
+              "id": "fed0c15f-6be1-4658-a319-87c41f0fb775",
+              "name": "next_step",
+              "value": "={{ $json.output.next_step }}",
+              "type": "string"
+            },
+            {
+              "id": "8888c8ec-2b60-42dc-a7c4-8526376ca08a",
+              "name": "scored_by",
+              "value": "llm",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2ff88a5e-ed12-47e1-a885-8b3bb98c110b",
+      "name": "Build CRM Record",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1400,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e114a59b-72e8-4025-adfd-1ed9fe577f3a",
+              "name": "email",
+              "value": "={{ $('Normalize & Validate').item.json.lead.email }}",
+              "type": "string"
+            },
+            {
+              "id": "a583f8a5-587c-4716-a435-5765036c748d",
+              "name": "phone",
+              "value": "={{ $('Normalize & Validate').item.json.lead.phone }}",
+              "type": "string"
+            },
+            {
+              "id": "1329ad21-f177-4f7d-ac5e-3680bdd52289",
+              "name": "name",
+              "value": "={{ $('Normalize & Validate').item.json.lead.name }}",
+              "type": "string"
+            },
+            {
+              "id": "8d9495e3-61c4-4e42-a885-8d3afd0ed654",
+              "name": "company",
+              "value": "={{ $('Normalize & Validate').item.json.lead.company }}",
+              "type": "string"
+            },
+            {
+              "id": "81b65121-4cc0-4fbb-ab88-0e61b8e007a8",
+              "name": "role",
+              "value": "={{ $('Normalize & Validate').item.json.lead.role }}",
+              "type": "string"
+            },
+            {
+              "id": "fa17804f-45f6-4002-a8af-1ce8da232082",
+              "name": "city",
+              "value": "={{ $('Normalize & Validate').item.json.lead.city }}",
+              "type": "string"
+            },
+            {
+              "id": "7a76a912-37f2-44e3-ac86-71f94aaaaf79",
+              "name": "source",
+              "value": "={{ $('Normalize & Validate').item.json.lead.source }}",
+              "type": "string"
+            },
+            {
+              "id": "b138b814-31d4-4d47-ab76-42c2b3a8bde4",
+              "name": "message",
+              "value": "={{ $('Normalize & Validate').item.json.lead.message }}",
+              "type": "string"
+            },
+            {
+              "id": "dc210ab0-fea1-427b-af76-f31bf3a9c347",
+              "name": "budget_idr",
+              "value": "={{ $('Normalize & Validate').item.json.lead.budget_idr }}",
+              "type": "number"
+            },
+            {
+              "id": "0366cb3b-05a9-4d9a-ab03-1c04ef2d4c6d",
+              "name": "received_at",
+              "value": "={{ $('Normalize & Validate').item.json.lead.received_at }}",
+              "type": "string"
+            },
+            {
+              "id": "eeda0112-61ab-4005-ac37-dce8a654b618",
+              "name": "score",
+              "value": "={{ null }}",
+              "type": "number"
+            },
+            {
+              "id": "969bb55b-4ab9-4243-af0e-75bd25bf1576",
+              "name": "tier",
+              "value": "needs_review",
+              "type": "string"
+            },
+            {
+              "id": "ec2709dd-31f6-41c2-aa32-5ef3b3aa5ac8",
+              "name": "reasons",
+              "value": "={{ 'Automatic scoring failed: ' + ($json.error?.message ?? $json.error ?? 'unknown error') }}",
+              "type": "string"
+            },
+            {
+              "id": "5800e577-dd38-4a1b-a384-55fce60c7f72",
+              "name": "next_step",
+              "value": "Score manually",
+              "type": "string"
+            },
+            {
+              "id": "4c432ae2-44af-4946-a927-31de5e996bab",
+              "name": "scored_by",
+              "value": "fallback",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "b438e3dd-acda-4118-a714-4f4f404894a0",
+      "name": "Fallback: Needs Review",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1400,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Persist\nPostgres is the system of record. `contact_key` is the email or, if there is none, the phone number, so a lead who submits twice updates one row.\n\nThe Sheets mirror **continues on error**: a Google outage must not block the sales alert.",
+        "height": 500,
+        "width": 480,
+        "color": 7
+      },
+      "id": "b39b15ac-2c0b-4462-a27b-30a935d8bc37",
+      "name": "Note: Persist",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "INSERT INTO leads (email, phone, name, company, role, city, source, message, budget_idr, score, tier, reasons, next_step, scored_by, received_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::timestamptz)\nON CONFLICT (contact_key) DO UPDATE SET\n  name = EXCLUDED.name,\n  company = EXCLUDED.company,\n  role = EXCLUDED.role,\n  city = EXCLUDED.city,\n  source = EXCLUDED.source,\n  message = EXCLUDED.message,\n  budget_idr = EXCLUDED.budget_idr,\n  score = EXCLUDED.score,\n  tier = EXCLUDED.tier,\n  reasons = EXCLUDED.reasons,\n  next_step = EXCLUDED.next_step,\n  scored_by = EXCLUDED.scored_by,\n  updated_at = now()\nRETURNING id, email::text AS email, phone, name, company, role, city, source, budget_idr, score, tier, reasons, next_step, scored_by, received_at;",
+        "options": {
+          "queryReplacement": "={{ [ $json.email ?? null, $json.phone ?? null, $json.name ?? null, $json.company ?? null, $json.role ?? null, $json.city ?? null, $json.source ?? null, $json.message ?? null, $json.budget_idr ?? null, $json.score ?? null, $json.tier, $json.reasons ?? null, $json.next_step ?? null, $json.scored_by, $json.received_at ] }}"
+        }
+      },
+      "id": "95f9bc1e-57a4-4b78-a189-b6a3607b9f61",
+      "name": "Upsert Lead (Postgres)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Config').first().json.sheet_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Leads",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "d22ca9ba-cc3c-4e14-a46d-336aef3f84a9",
+      "name": "Mirror to Google Sheets",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        1920,
+        160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "### 4. Route\nOnly hot leads make a phone buzz. Warm leads post with `disable_notification`, so the sales group sees them without an alert. Cold leads are stored for later follow-up with no message.",
+        "height": 740,
+        "width": 560,
+        "color": 7
+      },
+      "id": "decd44ee-7c2f-46d1-aef7-5c0086115028",
+      "name": "Note: Route",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2140,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "rules": {
+          "values": [
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "edd7b5ba-ba18-47a2-a90b-4e0d08b14ed8",
+                    "leftValue": "={{ $json.tier }}",
+                    "rightValue": "hot",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "hot"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "f549ded3-037e-4517-a509-6526e3861b9b",
+                    "leftValue": "={{ $json.tier }}",
+                    "rightValue": "warm",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "warm"
+            },
+            {
+              "conditions": {
+                "options": {
+                  "caseSensitive": true,
+                  "leftValue": "",
+                  "typeValidation": "loose",
+                  "version": 2
+                },
+                "conditions": [
+                  {
+                    "id": "23bc5059-6a8c-46b4-aa16-d1249cc19e91",
+                    "leftValue": "={{ $json.tier }}",
+                    "rightValue": "needs_review",
+                    "operator": {
+                      "type": "string",
+                      "operation": "equals"
+                    }
+                  }
+                ],
+                "combinator": "and"
+              },
+              "renameOutput": true,
+              "outputKey": "needs_review"
+            }
+          ]
+        },
+        "looseTypeValidation": true,
+        "options": {
+          "fallbackOutput": "extra",
+          "renameFallbackOutput": "cold"
+        }
+      },
+      "id": "0b57f932-90e6-472a-aad5-63b5c33037a3",
+      "name": "Route by Tier",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        2200,
+        -40
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.sales_chat_id }}",
+        "text": "={{ 'HOT LEAD' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget_idr ? 'Rp ' + Number($json.budget_idr).toLocaleString('id-ID') : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "49ebe2cb-21c5-4773-a195-9db37c4c6af6",
+      "name": "Telegram: Hot Lead",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2480,
+        -260
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.sales_chat_id }}",
+        "text": "={{ 'Warm lead' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget_idr ? 'Rp ' + Number($json.budget_idr).toLocaleString('id-ID') : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": true
+        }
+      },
+      "id": "d5bc640d-03f3-4f98-a4c5-590d0a1e15bf",
+      "name": "Telegram: Warm Lead (silent)",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2480,
+        -80
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.ops_chat_id }}",
+        "text": "={{ 'Lead needs manual scoring' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget_idr ? 'Rp ' + Number($json.budget_idr).toLocaleString('id-ID') : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "8b09888f-98a0-475d-a559-3feb09feb5cf",
+      "name": "Telegram: Needs Review",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2480,
+        100
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {},
+      "id": "17dc4b05-d759-48b3-aaf2-1eb81bdaac97",
+      "name": "Cold: Store Only",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        2480,
+        260
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Lead Webhook": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Normalize & Validate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize & Validate": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Respond 202",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Respond 422",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Respond 202": {
+      "main": [
+        [
+          {
+            "node": "Qualify Lead (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Haiku": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Qualify Lead (LLM)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Lead Score Schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Qualify Lead (LLM)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Qualify Lead (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Build CRM Record",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback: Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build CRM Record": {
+      "main": [
+        [
+          {
+            "node": "Upsert Lead (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback: Needs Review": {
+      "main": [
+        [
+          {
+            "node": "Upsert Lead (Postgres)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Upsert Lead (Postgres)": {
+      "main": [
+        [
+          {
+            "node": "Mirror to Google Sheets",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Route by Tier",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route by Tier": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Hot Lead",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: Warm Lead (silent)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Cold: Store Only",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

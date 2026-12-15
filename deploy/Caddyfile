@@ -1,0 +1,29 @@
+# HTTPS reverse proxy for n8n. Caddy obtains and renews certificates automatically
+# once N8N_HOST points at this machine and ports 80/443 are reachable.
+#
+# Webhook, form and "waiting" (Wait node / Send-and-Wait) endpoints must stay reachable
+# by external services, so they bypass basic auth. Everything else (editor UI, REST API)
+# sits behind basic auth in addition to n8n's own user login.
+
+{$N8N_DOMAIN} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		-Server
+	}
+
+	@public path /webhook/* /webhook-waiting/* /form/* /form-waiting/* /healthz
+	handle @public {
+		reverse_proxy n8n:5678
+	}
+
+	handle {
+		basic_auth {
+			{$BASIC_AUTH_USER} {$BASIC_AUTH_HASH}
+		}
+		reverse_proxy n8n:5678
+	}
+}

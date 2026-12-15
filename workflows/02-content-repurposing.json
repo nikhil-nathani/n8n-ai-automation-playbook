@@ -1,0 +1,1145 @@
+{
+  "name": "02 - Content Repurposing with Approval",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## One article in, three channel drafts out, nothing posted without a human\nThe marketing admin submits a blog post or product page URL in an internal n8n form.\n\n1. Fetch the page and extract readable text.\n2. GPT drafts an Instagram caption (Bahasa Indonesia), a LinkedIn post (English) and a WhatsApp broadcast text (Bahasa Indonesia), validated against a JSON schema.\n3. Code checks lengths and flags any price or discount that is not in the source.\n4. **Approval in Telegram** with Approve/Reject buttons. The run pauses until someone decides (24 h limit).\n5. Waits for the chosen slot, posts to LinkedIn and Instagram (Graph API) and logs everything to the content calendar sheet.\n\nThe WhatsApp text is only logged: broadcasting to customers is done by a person from WhatsApp Business. Docs: `docs/02-content-repurposing.md`",
+        "height": 500,
+        "width": 500,
+        "color": 5
+      },
+      "id": "b9594c9c-e644-4708-a6f4-06970d784a74",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "authentication": "basicAuth",
+        "formTitle": "Repurpose an article",
+        "formDescription": "Paste a public URL. Drafts arrive in the content Telegram group for approval; nothing is posted without approval.",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Article URL",
+              "placeholder": "https://example.co.id/blog/...",
+              "requiredField": true
+            },
+            {
+              "fieldLabel": "Image URL",
+              "placeholder": "Public JPEG for Instagram (optional)"
+            },
+            {
+              "fieldLabel": "Brand voice notes",
+              "fieldType": "textarea",
+              "placeholder": "e.g. promo is for Jabodetabek only, mention free delivery"
+            },
+            {
+              "fieldLabel": "Publish slot",
+              "fieldType": "dropdown",
+              "fieldOptions": {
+                "values": [
+                  {
+                    "option": "Next weekday 09:00"
+                  },
+                  {
+                    "option": "Next weekday 19:00"
+                  },
+                  {
+                    "option": "Right after approval"
+                  }
+                ]
+              },
+              "requiredField": true
+            }
+          ]
+        },
+        "responseMode": "onReceived",
+        "options": {
+          "appendAttribution": false,
+          "respondWithOptions": {
+            "values": {
+              "formSubmittedText": "Got it. Drafts will be sent to the content group for approval."
+            }
+          }
+        }
+      },
+      "id": "595601f8-4a8a-4e23-ad33-105c26db6f26",
+      "name": "Submit Article",
+      "type": "n8n-nodes-base.formTrigger",
+      "typeVersion": 2.2,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "5924c7db-b9aa-485a-a712-925dc0eaa296",
+      "credentials": {
+        "httpBasicAuth": {
+          "name": "Content form basic auth"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0430e840-df67-45f6-a3c9-3f65a2d53e3e",
+              "name": "approver_chat_id",
+              "value": "REPLACE_WITH_CONTENT_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "1d69766d-63d6-478a-ac32-b1131f422c8e",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            },
+            {
+              "id": "8c143f8c-054c-4712-a92b-933fd50b4408",
+              "name": "linkedin_person_id",
+              "value": "REPLACE_WITH_LINKEDIN_PERSON_ID",
+              "type": "string"
+            },
+            {
+              "id": "758dedd3-3b08-4fe4-a79b-8c82623c315e",
+              "name": "ig_user_id",
+              "value": "REPLACE_WITH_INSTAGRAM_BUSINESS_ACCOUNT_ID",
+              "type": "string"
+            },
+            {
+              "id": "946113e1-7ad2-4aec-a29c-63c125e72776",
+              "name": "graph_api_version",
+              "value": "v21.0",
+              "type": "string"
+            },
+            {
+              "id": "5c400db6-45f7-4ebc-ae3f-216bd6824520",
+              "name": "timezone",
+              "value": "Asia/Jakarta",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "65ce70f8-bb93-4fc0-a876-ff58a8857d82",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Fetch and extract\nPlain HTTP GET plus CSS selectors (`article`, `main`, then `body` as fallback). JavaScript-rendered pages return almost nothing, so *Prepare Source* fails with an explanation instead of sending a near-empty prompt.",
+        "height": 480,
+        "width": 700,
+        "color": 7
+      },
+      "id": "de8f5fc9-ab8c-4ecf-acdb-43f5e982fe2d",
+      "name": "Note: Extract",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        400,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "url": "={{ $json['Article URL'] }}",
+        "options": {
+          "response": {
+            "response": {
+              "responseFormat": "text"
+            }
+          },
+          "timeout": 20000
+        }
+      },
+      "id": "ac801cdd-fe86-4ca8-a16c-e0943abbff67",
+      "name": "Fetch Page",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        460,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "operation": "extractHtmlContent",
+        "dataPropertyName": "data",
+        "extractionValues": {
+          "values": [
+            {
+              "key": "title",
+              "cssSelector": "title"
+            },
+            {
+              "key": "headline",
+              "cssSelector": "h1"
+            },
+            {
+              "key": "article",
+              "cssSelector": "article, main",
+              "skipSelectors": "nav, footer, script, style, form"
+            },
+            {
+              "key": "page",
+              "cssSelector": "body",
+              "skipSelectors": "nav, header, footer, script, style, form"
+            }
+          ]
+        },
+        "options": {
+          "cleanUpText": false
+        }
+      },
+      "id": "384cfcec-816e-46e5-a34e-5be1fc775ec7",
+      "name": "Extract Text",
+      "type": "n8n-nodes-base.html",
+      "typeVersion": 1.2,
+      "position": [
+        680,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $input.first().json;\n// cleanUpText is off in Extract Text so paragraph breaks survive; tidy whitespace here instead.\nconst text = [item.headline, item.article || item.page]\n  .filter(Boolean)\n  .join('\\n\\n')\n  .replace(/[ \\t\\u00a0]+/g, ' ')\n  .replace(/ ?\\n ?/g, '\\n')\n  .replace(/\\n{3,}/g, '\\n\\n')\n  .trim();\nif (text.length < 300) {\n  throw new Error('Extracted less than 300 characters. The page is probably rendered client-side or blocks bots; paste the text into a Google Doc and submit that URL instead.');\n}\nreturn [{ json: { title: item.title || item.headline || 'Untitled', source_text: text.slice(0, 15000), truncated: text.length > 15000 } }];"
+      },
+      "id": "d4231e4c-dda9-4917-ae61-6b6b44baa4e8",
+      "name": "Prepare Source",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        900,
+        0
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "content": "### 2. Draft and check\nStructured output keeps the three drafts in separate fields. *Check Drafts* catches what the schema cannot: a price or discount that appears in a draft but not in the source.",
+        "height": 700,
+        "width": 480,
+        "color": 7
+      },
+      "id": "42a7f611-a583-4b81-a3bf-e072e66f4a37",
+      "name": "Note: Draft",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1120,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Brand voice notes: {{ $('Config').first().json['Brand voice notes'] || 'none' }}\n\nSource title: {{ $json.title }}\n\nSource text:\n{{ $json.source_text }}",
+        "hasOutputParser": true,
+        "messages": {
+          "messageValues": [
+            {
+              "message": "You write social posts for a small Indonesian company. You receive the text of one article or product page and produce three drafts:\n\n1. instagram_caption_id: Bahasa Indonesia, casual but not slang-heavy, max 1,800 characters, a hook in the first line, ends with a call to action. No hashtags inside the caption.\n2. linkedin_post_en: English, for business owners and operations managers, max 1,300 characters, concrete takeaways, no clickbait, no emoji.\n3. whatsapp_broadcast_id: Bahasa Indonesia, max 600 characters, plain text, for the company's customer broadcast list. Friendly, one clear link placeholder [LINK].\n\nAlso return up to 8 hashtags (mix of Indonesian and English, no spaces) and a one-line image idea for the designer.\nUse only facts from the source. Do not invent prices, discounts or dates. Follow the brand voice notes."
+            }
+          ]
+        }
+      },
+      "id": "f73129f2-6f9c-4e29-aaa0-9114cbb61207",
+      "name": "Draft Posts (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1180,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0.7
+        }
+      },
+      "id": "f1136b52-f378-4d04-a13c-0e8691ab12f7",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1160,
+        220
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"instagram_caption_id\": {\n      \"type\": \"string\",\n      \"maxLength\": 2000\n    },\n    \"linkedin_post_en\": {\n      \"type\": \"string\",\n      \"maxLength\": 1500\n    },\n    \"whatsapp_broadcast_id\": {\n      \"type\": \"string\",\n      \"maxLength\": 700\n    },\n    \"hashtags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 8\n    },\n    \"image_idea\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"instagram_caption_id\",\n    \"linkedin_post_en\",\n    \"whatsapp_broadcast_id\",\n    \"hashtags\",\n    \"image_idea\"\n  ],\n  \"additionalProperties\": false\n}"
+      },
+      "id": "742a97b5-a050-4914-a338-9d83782ede7b",
+      "name": "Draft Schema",
+      "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
+      "typeVersion": 1.2,
+      "position": [
+        1360,
+        220
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const d = $input.first().json.output;\nconst tags = (d.hashtags ?? []).map((t) => '#' + String(t).replace(/^#/, '').replace(/\\s+/g, ''));\nconst issues = [];\nif (d.instagram_caption_id.length > 2200) issues.push('Instagram caption over 2,200 characters');\nif (d.linkedin_post_en.length > 3000) issues.push('LinkedIn post over 3,000 characters');\nif (/\\d{1,3}\\s?%|rp\\s?\\d/i.test(d.instagram_caption_id + d.whatsapp_broadcast_id) && !/\\d{1,3}\\s?%|rp\\s?\\d/i.test($('Prepare Source').first().json.source_text)) {\n  issues.push('Draft mentions a price or discount that is not in the source');\n}\nconst preview = [\n  'Drafts for: ' + $('Prepare Source').first().json.title,\n  issues.length ? 'CHECK: ' + issues.join('; ') : '',\n  '--- Instagram (ID) ---', d.instagram_caption_id.slice(0, 900), tags.join(' '),\n  '--- LinkedIn (EN) ---', d.linkedin_post_en.slice(0, 900),\n  '--- WhatsApp broadcast (ID) ---', d.whatsapp_broadcast_id,\n  '--- Image idea ---', d.image_idea,\n].filter(Boolean).join('\\n\\n');\nreturn [{ json: { ...d, hashtags: tags, instagram_full: d.instagram_caption_id + '\\n\\n' + tags.join(' '), issues, preview: preview.slice(0, 3900) } }];"
+      },
+      "id": "6daeeaed-40c3-439d-a43a-09561d0a289b",
+      "name": "Check Drafts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1420,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 3. Human approval\n*Send and Wait* posts the preview with Approve / Reject buttons and pauses the execution (it is stored in Postgres, so restarts and queue mode are fine). No answer within 24 h counts as rejected.",
+        "height": 480,
+        "width": 480,
+        "color": 7
+      },
+      "id": "18668fbb-0a7a-41fe-a015-0beeeb9d7c01",
+      "name": "Note: Approve",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1620,
+        -260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "chatId": "={{ $('Config').first().json.approver_chat_id }}",
+        "message": "={{ $json.preview }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 24,
+              "resumeUnit": "hours"
+            }
+          }
+        }
+      },
+      "id": "8420990d-5183-491a-a93e-c53b0db223fa",
+      "name": "Ask for Approval",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1680,
+        0
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "61e1c533-d17c-4fec-aa85-4dde8f00aa19",
+              "leftValue": "={{ $json.data?.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "b887ccfe-ed49-45ec-adaa-4a2cf18d4638",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1900,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 4. Schedule and publish\nEach publish node **continues on error** so one failing network still lets the other post and the log row is written. The log records each network's result, so a failed post shows up in the sheet.\n\nInstagram needs a public image URL. Without one the caption is logged for manual posting.",
+        "height": 500,
+        "width": 1140,
+        "color": 7
+      },
+      "id": "86220d0f-ac77-43d5-a7ad-87b6dd233397",
+      "name": "Note: Publish",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2120,
+        -460
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const choice = String($('Config').first().json['Publish slot'] ?? '');\nconst tz = $('Config').first().json.timezone;\nlet at = DateTime.now().setZone(tz);\nif (!choice.startsWith('Right after approval')) {\n  const hour = choice.startsWith('Next weekday 19:00') ? 19 : 9;\n  at = at.set({ hour, minute: 0, second: 0, millisecond: 0 });\n  if (at <= DateTime.now().setZone(tz)) at = at.plus({ days: 1 });\n  while (at.weekday > 5) at = at.plus({ days: 1 });\n}\nreturn [{ json: { publish_at: at.toISO() } }];"
+      },
+      "id": "9b13791b-d0c9-42dc-afbf-d4b555993292",
+      "name": "Compute Publish Time",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2160,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "specificTime",
+        "dateTime": "={{ $json.publish_at }}"
+      },
+      "id": "4b462747-13d2-4262-aea0-09604e4f0f59",
+      "name": "Wait Until Slot",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        2380,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "postAs": "person",
+        "person": "={{ $('Config').first().json.linkedin_person_id }}",
+        "text": "={{ $('Check Drafts').first().json.linkedin_post_en }}",
+        "shareMediaCategory": "NONE",
+        "additionalFields": {}
+      },
+      "id": "9add0ce2-e4df-4e34-a887-a9d2d032ceb6",
+      "name": "Post to LinkedIn",
+      "type": "n8n-nodes-base.linkedIn",
+      "typeVersion": 1,
+      "position": [
+        2600,
+        -180
+      ],
+      "credentials": {
+        "linkedInOAuth2Api": {
+          "name": "LinkedIn account"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "75c3a626-6399-453b-afef-ce71778a05e6",
+              "leftValue": "={{ $('Config').first().json['Image URL'] }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "notEmpty",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "69c54cbb-6897-49db-aafe-c2c4e742c20b",
+      "name": "Has Image?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2820,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('Config').first().json.graph_api_version }}/{{ $('Config').first().json.ig_user_id }}/media",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "image_url",
+              "value": "={{ $('Config').first().json['Image URL'] }}"
+            },
+            {
+              "name": "caption",
+              "value": "={{ $('Check Drafts').first().json.instagram_full }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "592fe6de-5aa0-43fd-a96e-41f8b6b76bea",
+      "name": "IG: Create Media",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3040,
+        -300
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "name": "Meta Graph API token"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://graph.facebook.com/{{ $('Config').first().json.graph_api_version }}/{{ $('Config').first().json.ig_user_id }}/media_publish",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpQueryAuth",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "creation_id",
+              "value": "={{ $json.id }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2a710cad-9c5f-4466-aef6-4914231e4ff3",
+      "name": "IG: Publish",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3260,
+        -300
+      ],
+      "credentials": {
+        "httpQueryAuth": {
+          "name": "Meta Graph API token"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Config').first().json.sheet_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content Calendar",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "logged_at": "={{ $now.toISO() }}",
+            "status": "published",
+            "source_url": "={{ $('Config').first().json['Article URL'] }}",
+            "title": "={{ $('Prepare Source').first().json.title }}",
+            "instagram_caption_id": "={{ $('Check Drafts').first().json.instagram_full }}",
+            "linkedin_post_en": "={{ $('Check Drafts').first().json.linkedin_post_en }}",
+            "whatsapp_broadcast_id": "={{ $('Check Drafts').first().json.whatsapp_broadcast_id }}",
+            "image_idea": "={{ $('Check Drafts').first().json.image_idea }}",
+            "linkedin_result": "={{ $('Post to LinkedIn').first().json.urn ?? $('Post to LinkedIn').first().json.error ?? 'unknown' }}",
+            "instagram_result": "={{ $('IG: Publish').isExecuted ? ($('IG: Publish').first().json.id ?? $('IG: Publish').first().json.error?.message ?? 'failed') : 'manual: no image URL' }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "logged_at",
+              "displayName": "logged_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "instagram_caption_id",
+              "displayName": "instagram_caption_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedin_post_en",
+              "displayName": "linkedin_post_en",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "whatsapp_broadcast_id",
+              "displayName": "whatsapp_broadcast_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "image_idea",
+              "displayName": "image_idea",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedin_result",
+              "displayName": "linkedin_result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "instagram_result",
+              "displayName": "instagram_result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "364bbad0-cc23-4b75-aedf-f6165db613be",
+      "name": "Log Published",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3480,
+        -180
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Config').first().json.sheet_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Content Calendar",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "logged_at": "={{ $now.toISO() }}",
+            "status": "rejected",
+            "source_url": "={{ $('Config').first().json['Article URL'] }}",
+            "title": "={{ $('Prepare Source').first().json.title }}",
+            "instagram_caption_id": "={{ $('Check Drafts').first().json.instagram_full }}",
+            "linkedin_post_en": "={{ $('Check Drafts').first().json.linkedin_post_en }}",
+            "whatsapp_broadcast_id": "={{ $('Check Drafts').first().json.whatsapp_broadcast_id }}",
+            "image_idea": "={{ $('Check Drafts').first().json.image_idea }}",
+            "linkedin_result": "",
+            "instagram_result": ""
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "logged_at",
+              "displayName": "logged_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "source_url",
+              "displayName": "source_url",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "title",
+              "displayName": "title",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "instagram_caption_id",
+              "displayName": "instagram_caption_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedin_post_en",
+              "displayName": "linkedin_post_en",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "whatsapp_broadcast_id",
+              "displayName": "whatsapp_broadcast_id",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "image_idea",
+              "displayName": "image_idea",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "linkedin_result",
+              "displayName": "linkedin_result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "instagram_result",
+              "displayName": "instagram_result",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "aa0c2333-efa3-45ed-a177-8fee08cb605f",
+      "name": "Log Rejected",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2160,
+        160
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "content": "### Failure path\nFetch, extraction and LLM errors end here with the reason, so the person who submitted the form knows to retry or paste the text elsewhere.",
+        "height": 300,
+        "width": 460,
+        "color": 3
+      },
+      "id": "7fb8cf50-48f3-4a01-aabd-7d64194b0baa",
+      "name": "Note: Failures",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        880,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.approver_chat_id }}",
+        "text": "={{ 'Could not draft posts for ' + $('Config').first().json['Article URL'] + '\\nReason: ' + ($json.error?.message ?? $json.error ?? 'unknown') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "62a2b584-035a-4b17-a786-fce3d8669b4b",
+      "name": "Notify: Drafting Failed",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1180,
+        400
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Submit Article": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Fetch Page",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fetch Page": {
+      "main": [
+        [
+          {
+            "node": "Extract Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify: Drafting Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Text": {
+      "main": [
+        [
+          {
+            "node": "Prepare Source",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare Source": {
+      "main": [
+        [
+          {
+            "node": "Draft Posts (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify: Drafting Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Posts (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Check Drafts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Notify: Drafting Failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Drafts": {
+      "main": [
+        [
+          {
+            "node": "Ask for Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask for Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Draft Posts (LLM)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Draft Schema": {
+      "ai_outputParser": [
+        [
+          {
+            "node": "Draft Posts (LLM)",
+            "type": "ai_outputParser",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Compute Publish Time",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Publish Time": {
+      "main": [
+        [
+          {
+            "node": "Wait Until Slot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Wait Until Slot": {
+      "main": [
+        [
+          {
+            "node": "Post to LinkedIn",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post to LinkedIn": {
+      "main": [
+        [
+          {
+            "node": "Has Image?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has Image?": {
+      "main": [
+        [
+          {
+            "node": "IG: Create Media",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Log Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IG: Create Media": {
+      "main": [
+        [
+          {
+            "node": "IG: Publish",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "IG: Publish": {
+      "main": [
+        [
+          {
+            "node": "Log Published",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

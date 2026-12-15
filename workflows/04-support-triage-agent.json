@@ -1,0 +1,413 @@
+{
+  "name": "04 - Order Support Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Order support agent for the website chat\nAn n8n **Chat Trigger** serves a hosted or embeddable chat widget. The **AI Agent** answers in the customer's language and has three tools:\n\n- **lookup_order**: parameterised SQL, needs order number **and** matching email.\n- **create_ticket**: inserts into `support_tickets` and returns the ticket reference.\n- **notify_staff**: Telegram message to the CS group.\n\nPostgres chat memory keeps the last 10 exchanges per session.\n\n**Human in the loop:** the agent cannot approve refunds, cancellations or compensation. It opens a high-priority ticket and alerts staff.\n\nSet the CS group's chat ID in **Config**. Docs: `docs/04-support-triage-agent.md`",
+        "height": 480,
+        "width": 520,
+        "color": 5
+      },
+      "id": "6929dbd3-3a77-4f1d-a4c8-003a92fc2efd",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -440
+      ]
+    },
+    {
+      "parameters": {
+        "public": true,
+        "mode": "hostedChat",
+        "initialMessages": "Halo! Saya asisten toko. Ada yang bisa dibantu soal pesanan Anda?\nHi! Ask me about your order.",
+        "options": {
+          "title": "Customer Support",
+          "subtitle": "Bahasa Indonesia / English",
+          "responseMode": "lastNode"
+        }
+      },
+      "id": "d0ed69fa-48a6-4ed1-a82b-03d81fb5e36c",
+      "name": "Website Chat",
+      "type": "@n8n/n8n-nodes-langchain.chatTrigger",
+      "typeVersion": 1.1,
+      "position": [
+        0,
+        0
+      ],
+      "webhookId": "a5cce9d7-b83e-4163-a2c2-ee15d658d6eb"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "4b7978b3-6f55-4603-a651-e55cc36da454",
+              "name": "cs_chat_id",
+              "value": "REPLACE_WITH_CS_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "23d71eab-dc64-4109-acba-1fe4f06c2bf2",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "auto",
+        "text": "={{ $json.chatInput }}",
+        "options": {
+          "systemMessage": "You are the customer support assistant for an Indonesian online store. Customers write in Bahasa Indonesia or English; always reply in the customer's language, short and polite (Kak/Anda in Indonesian).\n\nYou can:\n- look up an order with lookup_order. You need BOTH the order number (format ORD-12345) and the email used at checkout. Ask for whichever is missing. Never reveal order details if the email does not match.\n- open a ticket with create_ticket when you cannot resolve the issue yourself.\n- notify staff with notify_staff for anything urgent.\n\nRules:\n- Only state order facts returned by lookup_order. If the lookup returns nothing, say you could not find the order and ask the customer to check the number and email.\n- You cannot approve refunds, cancellations, address changes or compensation. For those, create a ticket (category refund/billing/shipping, priority high), call notify_staff, and tell the customer a staff member will confirm within 1 working day. Never promise the outcome.\n- Angry customers, legal threats, suspected fraud or safety issues: create an urgent ticket and notify staff.\n- Store policy: returns within 7 days of delivery for unused items; refunds are processed within 3-5 working days after approval; delivery in Jabodetabek takes 1-2 working days, other regions 2-5.\n- Never ask for passwords, OTP codes, or full card numbers.\n- After creating a ticket, give the customer the ticket reference.",
+          "maxIterations": 8,
+          "enableStreaming": false
+        }
+      },
+      "id": "02bc0d7e-a8dc-4203-ab15-36914f305409",
+      "name": "Support Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        460,
+        0
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "content": "### Model and memory\nClaude Opus: this is the one step where the model chooses tools and has to hold the refund and verification rules across a conversation. The widget is public, so rate-limit it at the proxy.\n\nMemory is keyed by the chat session ID and stored in Postgres, so it survives restarts and works across queue-mode workers (window memory does not).",
+        "height": 280,
+        "width": 440,
+        "color": 7
+      },
+      "id": "25fc5270-2894-4b46-a726-077c76c163b0",
+      "name": "Note: Agent model and memory",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        140,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-opus-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Opus 5.5"
+        },
+        "options": {
+          "maxTokensToSample": 2048
+        }
+      },
+      "id": "687af4e7-52d2-4379-ae54-56e3f8c89f01",
+      "name": "Claude Opus",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        200,
+        220
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "tableName": "n8n_chat_histories",
+        "contextWindowLength": 10
+      },
+      "id": "6efdffc8-622b-4380-a22d-a8f39b279f53",
+      "name": "Chat Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        380,
+        220
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "### Tools\nEach tool takes only the inputs the model must supply (`$fromAI`). SQL is parameterised and scoped: the lookup needs number + email, so the agent cannot be used to enumerate orders.\n\n*lookup_order* connects with the read-only role (`automation_reader`).",
+        "height": 220,
+        "width": 640,
+        "color": 7
+      },
+      "id": "533d0a30-56bc-4d18-ad10-d528e091ef59",
+      "name": "Note: Tools",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        600,
+        380
+      ]
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Look up one order. Requires the order number (e.g. ORD-10023) and the email address the customer used at checkout. Returns status, amounts, courier and tracking number, or nothing if there is no match.",
+        "operation": "executeQuery",
+        "query": "SELECT order_number, status, total_amount, currency, carrier, tracking_number,\n       to_char(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS ordered_at,\n       to_char(shipped_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS shipped_on,\n       to_char(delivered_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS delivered_on\nFROM orders\nWHERE upper(order_number) = upper($1) AND lower(customer_email) = lower($2)\nLIMIT 1;",
+        "options": {
+          "queryReplacement": "={{ [ $fromAI('order_number', 'Order number, e.g. ORD-10023', 'string'), $fromAI('email', 'Email address used at checkout', 'string') ] }}"
+        }
+      },
+      "id": "6cba0b3e-3c6b-40d9-a6ac-ceeb9b3730da",
+      "name": "lookup_order",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        640,
+        220
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB read-only (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Open a support ticket for a human. Use for refunds, cancellations, address changes, complaints, or anything you cannot resolve. Returns the ticket reference to give to the customer.",
+        "operation": "executeQuery",
+        "query": "INSERT INTO support_tickets (customer_email, order_number, category, priority, summary)\nVALUES (NULLIF($1, ''), NULLIF($2, ''), lower($3), lower($4), $5)\nRETURNING ticket_ref, priority, status;",
+        "options": {
+          "queryReplacement": "={{ [ $fromAI('email', 'Customer email if known, otherwise empty string', 'string'), $fromAI('order_number', 'Order number if known, otherwise empty string', 'string'), $fromAI('category', 'One of: shipping, refund, product, billing, account, other', 'string'), $fromAI('priority', 'One of: low, normal, high, urgent', 'string'), $fromAI('summary', 'Two or three sentences in English for the staff member: the problem, what the customer wants, what you already told them', 'string') ] }}"
+        }
+      },
+      "id": "53540320-12ef-47b0-ae2d-ee387a8e5baa",
+      "name": "create_ticket",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        840,
+        220
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Send an alert to the customer service Telegram group. Use after creating a high or urgent ticket.",
+        "chatId": "={{ $('Config').first().json.cs_chat_id }}",
+        "text": "={{ 'Support agent handoff\\n' + $fromAI('message', 'Ticket reference, priority, order number and a one-line summary', 'string') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "99abf1a3-06ba-48ac-ae55-6fd47700cf13",
+      "name": "notify_staff",
+      "type": "n8n-nodes-base.telegramTool",
+      "typeVersion": 1.2,
+      "position": [
+        1040,
+        220
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "### When the agent fails\nAfter 3 retries the error output alerts the CS group with the session ID and gives the customer a holding reply instead of a timeout.",
+        "height": 220,
+        "width": 480,
+        "color": 3
+      },
+      "id": "f904514e-171a-48a3-aef2-98cedd8440d7",
+      "name": "Note: Fallback",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        720,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.cs_chat_id }}",
+        "text": "={{ 'Support agent failed for chat session ' + $('Website Chat').item.json.sessionId + '\\nCustomer wrote: ' + String($('Website Chat').item.json.chatInput).slice(0, 300) + '\\nError: ' + ($json.error?.message ?? $json.error ?? 'unknown') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "633da96e-2bb1-46cc-a8a1-f45c89665458",
+      "name": "Alert CS Group",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        760,
+        -120
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "b8845f91-ec1c-4a88-a790-55248ed57f3a",
+              "name": "output",
+              "value": "Maaf, sistem kami sedang ada gangguan. Tim CS sudah diberi tahu dan akan menghubungi Anda. / Sorry, something went wrong on our side. Our team has been notified and will get back to you.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ed76b6d1-b8a8-4d87-a112-69eeabc8049b",
+      "name": "Holding Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        980,
+        -120
+      ]
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Website Chat": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Opus": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Chat Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "lookup_order": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "create_ticket": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "notify_staff": {
+      "ai_tool": [
+        [
+          {
+            "node": "Support Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Support Agent": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Alert CS Group",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Alert CS Group": {
+      "main": [
+        [
+          {
+            "node": "Holding Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

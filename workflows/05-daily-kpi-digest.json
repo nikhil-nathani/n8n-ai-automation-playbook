@@ -1,0 +1,379 @@
+{
+  "name": "05 - Daily Back-Office Digest",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## 07:00 back-office digest on Telegram\nEvery day at 07:00 WIB, weekends included, so Saturday and Sunday each get their own report:\n\n1. Two SQL queries: daily metrics for the last 8 days (orders, revenue in IDR, refunds, leads, tickets) and a backlog snapshot (open tickets, invoices waiting for approval, payables due in 7 days).\n2. **Code computes every number**: yesterday vs the previous 7-day average, % change, a \"notable\" flag.\n3. The LLM only **writes**: a short summary in Bahasa Indonesia or English, using the given numbers.\n4. If the LLM call fails, the plain-number version is sent instead. The digest always arrives.\n\nDocs: `docs/05-daily-kpi-digest.md`",
+        "height": 420,
+        "width": 500,
+        "color": 5
+      },
+      "id": "a251db01-a7b4-4245-a440-c02ad78f4a36",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 7 * * *"
+            }
+          ]
+        }
+      },
+      "id": "daa936ed-8728-4682-adda-42d8b76e1516",
+      "name": "Every Day 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "ab18da01-4af3-4851-a3f3-77cd76b4d49c",
+              "name": "report_timezone",
+              "value": "Asia/Jakarta",
+              "type": "string"
+            },
+            {
+              "id": "d226140c-5b4d-4446-ab7e-b11f7e813056",
+              "name": "report_language",
+              "value": "Bahasa Indonesia",
+              "type": "string"
+            },
+            {
+              "id": "89716a1e-b219-44fb-a05c-22f82c8bcd39",
+              "name": "digest_chat_id",
+              "value": "REPLACE_WITH_MANAGEMENT_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "2f76e902-fcea-42b3-ab88-1c939b1eff53",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Numbers are computed, not generated\nDays are bucketed in the report time zone (`AT TIME ZONE`), so \"yesterday\" means yesterday in Jakarta, not UTC.\n\n*Backlog Snapshot* has **Execute Once** on: the daily query returns 8 rows and the snapshot must run once, not 8 times.",
+        "height": 480,
+        "width": 700,
+        "color": 7
+      },
+      "id": "2d9c3e1c-8386-45a1-ae30-3bf9ea3dd562",
+      "name": "Note: Numbers",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        180,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH days AS (\n  SELECT generate_series(\n    date_trunc('day', now() AT TIME ZONE $1) - interval '8 days',\n    date_trunc('day', now() AT TIME ZONE $1) - interval '1 day',\n    interval '1 day') AS day\n),\no AS (\n  SELECT date_trunc('day', created_at AT TIME ZONE $1) AS day,\n         count(*) FILTER (WHERE status <> 'cancelled') AS orders,\n         coalesce(sum(total_amount) FILTER (WHERE status IN ('paid', 'shipped', 'delivered')), 0) AS revenue_idr,\n         count(*) FILTER (WHERE status = 'refunded') AS refunds\n  FROM orders\n  WHERE created_at >= now() - interval '10 days' AND currency = 'IDR'\n  GROUP BY 1\n),\nl AS (\n  SELECT date_trunc('day', received_at AT TIME ZONE $1) AS day,\n         count(*) AS leads,\n         count(*) FILTER (WHERE tier = 'hot') AS hot_leads\n  FROM leads\n  WHERE received_at >= now() - interval '10 days'\n  GROUP BY 1\n),\nt AS (\n  SELECT date_trunc('day', created_at AT TIME ZONE $1) AS day, count(*) AS tickets_opened\n  FROM support_tickets\n  WHERE created_at >= now() - interval '10 days'\n  GROUP BY 1\n)\nSELECT to_char(d.day, 'YYYY-MM-DD') AS day,\n       coalesce(o.orders, 0)::int AS orders,\n       coalesce(o.revenue_idr, 0)::bigint AS revenue_idr,\n       coalesce(o.refunds, 0)::int AS refunds,\n       coalesce(l.leads, 0)::int AS leads,\n       coalesce(l.hot_leads, 0)::int AS hot_leads,\n       coalesce(t.tickets_opened, 0)::int AS tickets_opened\nFROM days d\nLEFT JOIN o ON o.day = d.day\nLEFT JOIN l ON l.day = d.day\nLEFT JOIN t ON t.day = d.day\nORDER BY d.day;",
+        "options": {
+          "queryReplacement": "={{ [ $json.report_timezone ] }}"
+        }
+      },
+      "id": "6a304499-a4bd-4c78-a617-03c072cdc9aa",
+      "name": "Daily Metrics (8 days)",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB read-only (Postgres)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT\n  (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'pending'))::int AS open_tickets,\n  (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'pending') AND created_at < now() - interval '24 hours')::int AS open_over_24h,\n  (SELECT count(*) FROM ap_invoices WHERE status = 'pending_approval')::int AS invoices_awaiting_approval,\n  (SELECT coalesce(sum(total_idr), 0) FROM ap_invoices WHERE status = 'approved_for_payment' AND due_date <= current_date + 7)::bigint AS payables_due_7d_idr;",
+        "options": {}
+      },
+      "id": "d428e50f-eef8-4fab-a2a9-1b906255ba4d",
+      "name": "Backlog Snapshot",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        0
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB read-only (Postgres)"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "const rows = $('Daily Metrics (8 days)').all().map((i) => i.json);\nconst backlog = $('Backlog Snapshot').first().json;\nif (rows.length < 2) throw new Error('Expected 8 daily rows, got ' + rows.length);\n\nconst yesterday = rows[rows.length - 1];\nconst prior = rows.slice(0, -1);\nconst metrics = ['orders', 'revenue_idr', 'refunds', 'leads', 'hot_leads', 'tickets_opened'].map((key) => {\n  const avg = prior.reduce((s, r) => s + Number(r[key]), 0) / prior.length;\n  const value = Number(yesterday[key]);\n  const delta_pct = avg === 0 ? null : Math.round(((value - avg) / avg) * 100);\n  return { key, yesterday: value, avg_prev_7d: Math.round(avg * 10) / 10, delta_pct, notable: delta_pct !== null && Math.abs(delta_pct) >= 30 && (value >= 5 || avg >= 5) };\n});\n\nconst rp = (n) => 'Rp ' + Math.round(Number(n)).toLocaleString('id-ID');\nconst fmt = (m) => (m.key.endsWith('_idr') ? rp(m.yesterday) : m.yesterday) + ' (7d avg ' + (m.key.endsWith('_idr') ? rp(m.avg_prev_7d) : m.avg_prev_7d) + (m.delta_pct === null ? '' : ', ' + (m.delta_pct > 0 ? '+' : '') + m.delta_pct + '%') + ')';\nconst plain_text = [\n  'Back-office numbers for ' + yesterday.day,\n  ...metrics.map((m) => '- ' + m.key + ': ' + fmt(m)),\n  '- open tickets: ' + backlog.open_tickets + ' (' + backlog.open_over_24h + ' older than 24h)',\n  '- invoices awaiting approval: ' + backlog.invoices_awaiting_approval,\n  '- payables due in 7 days: ' + rp(backlog.payables_due_7d_idr),\n].join('\\n');\n\nreturn [{ json: { day: yesterday.day, metrics, backlog, plain_text } }];"
+      },
+      "id": "5908ccd6-5f1c-49a0-a679-287f78997353",
+      "name": "Compute KPIs",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Write and deliver\nTelegram rejects a message with malformed Markdown or HTML, and generated text will eventually contain some, so the digest is plain text.\n\nClaude Haiku: it rewrites about 1 KB of JSON into 900 characters of prose, which a small model does well.",
+        "height": 540,
+        "width": 620,
+        "color": 7
+      },
+      "id": "6f61839b-1784-4ce0-a45f-16453f95ca6c",
+      "name": "Note: Write",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1060,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "={{ JSON.stringify({ day: $json.day, metrics: $json.metrics, backlog: $json.backlog }, null, 2) }}",
+        "messages": {
+          "messageValues": [
+            {
+              "message": "=You write the 07:00 back-office digest for the owner and team leads of an Indonesian SME. You receive pre-computed numbers as JSON.\n\nRules:\n- Use ONLY the numbers provided. Do not calculate new figures, do not round differently, do not guess causes as facts.\n- Format money as \"Rp 12.500.000\" (Indonesian thousands separator).\n- Start with one sentence on the overall picture, then at most 5 bullet points (lines starting with \"- \"), most important first. Mention every metric flagged \"notable\" and the ticket backlog if open_over_24h > 0.\n- End with one suggested action for today, phrased as a suggestion.\n- Plain text only, no markdown symbols other than \"- \", no emoji. Max 900 characters.\n- Write in {{ $('Config').first().json.report_language }}."
+            }
+          ]
+        }
+      },
+      "id": "e15d8599-3399-477a-a27e-c7e49ee5198e",
+      "name": "Write Digest (LLM)",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.5,
+      "position": [
+        1120,
+        -80
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "claude-haiku-5-5",
+          "mode": "list",
+          "cachedResultName": "Claude Haiku 5.5"
+        },
+        "options": {
+          "maxTokensToSample": 1024
+        }
+      },
+      "id": "929c798e-32e0-4c55-a46e-a042fa1de9ca",
+      "name": "Claude Haiku",
+      "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
+      "typeVersion": 1.3,
+      "position": [
+        1120,
+        140
+      ],
+      "credentials": {
+        "anthropicApi": {
+          "name": "Anthropic account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "945fd000-e3f3-446f-a0a9-ba7ad4923ea1",
+              "name": "text",
+              "value": "={{ $('Compute KPIs').first().json.plain_text + '\\n\\n(AI summary unavailable today)' }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "d97d5c20-dee0-458e-a69d-fce53afa6d48",
+      "name": "Fallback: Plain Numbers",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1340,
+        100
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.digest_chat_id }}",
+        "text": "={{ $json.text }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_web_page_preview": true
+        }
+      },
+      "id": "f729f318-452d-4a8c-a67f-b01e9db7ea5a",
+      "name": "Send to Telegram",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        1560,
+        -80
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Every Day 07:00": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Daily Metrics (8 days)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Daily Metrics (8 days)": {
+      "main": [
+        [
+          {
+            "node": "Backlog Snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Backlog Snapshot": {
+      "main": [
+        [
+          {
+            "node": "Compute KPIs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute KPIs": {
+      "main": [
+        [
+          {
+            "node": "Write Digest (LLM)",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude Haiku": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Write Digest (LLM)",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Write Digest (LLM)": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Fallback: Plain Numbers",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fallback: Plain Numbers": {
+      "main": [
+        [
+          {
+            "node": "Send to Telegram",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner",
+    "timezone": "Asia/Jakarta"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

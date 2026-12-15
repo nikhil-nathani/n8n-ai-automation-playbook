@@ -1,0 +1,1003 @@
+{
+  "name": "06 - WhatsApp Front Desk (RAG + Lead Capture)",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## WhatsApp front desk\nFor a lot of Indonesian SMEs, WhatsApp is the main sales and support channel. This workflow answers the business number through the **WhatsApp Cloud API**:\n\n- FAQ answers come from a **PGVector** knowledge base built from a Google Sheet the team already maintains.\n- Purchase intent is saved as a lead in Postgres (same `leads` table as workflow 01), and sales gets pinged on Telegram.\n- Anything else goes to a human via Telegram.\n\nTwo flows on one canvas: **re-index** (top, run manually after editing the FAQ sheet) and **live chat** (bottom).\n\nDocs: `docs/06-whatsapp-faq-rag-bot.md`",
+        "height": 460,
+        "width": 520,
+        "color": 5
+      },
+      "id": "53ecd83e-e487-489c-ace5-49c1c9953c11",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -620,
+        -720
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Re-index the FAQ\nReads the *FAQ* sheet (columns: question, answer, language, topic), turns each row into one document and rebuilds `faq_vectors`. The table is truncated first so deleted rows really disappear.\n\nRun it manually after editing the sheet. The sheet ID is in *Re-index Config*.",
+        "height": 520,
+        "width": 1380,
+        "color": 7
+      },
+      "id": "98dfebe3-07bb-4435-a79f-2bfb753f4d51",
+      "name": "Note: Ingest",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -720
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "51560dbf-66d1-4c55-aa75-879c3d02971d",
+      "name": "Run Re-index",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "e59b1efe-d2fb-4006-acda-31b019effdaf",
+              "name": "faq_sheet_id",
+              "value": "REPLACE_WITH_FAQ_SHEET_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "4f8b3986-e7e7-479f-a196-21272d075842",
+      "name": "Re-index Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DO $$ BEGIN IF to_regclass('public.faq_vectors') IS NOT NULL THEN TRUNCATE public.faq_vectors; END IF; END $$;",
+        "options": {}
+      },
+      "id": "f03ff9f4-13ed-4eba-aaff-2fe55d4188ff",
+      "name": "Reset Vector Table",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        440,
+        -480
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      },
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Re-index Config').first().json.faq_sheet_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "FAQ",
+          "mode": "name"
+        },
+        "options": {}
+      },
+      "id": "7d870f86-4322-4afc-aaf4-b99c890cd447",
+      "name": "Read FAQ Sheet",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        660,
+        -480
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "executeOnce": true,
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "jsCode": "return $input.all()\n  .filter((i) => i.json.question && i.json.answer)\n  .map((i) => ({ json: { text: 'Q: ' + String(i.json.question).trim() + '\\nA: ' + String(i.json.answer).trim(), topic: i.json.topic ?? '', language: i.json.language ?? '' } }));"
+      },
+      "id": "9a428edd-58c5-47c9-a05b-9aab7f63d1c5",
+      "name": "Build FAQ Documents",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        880,
+        -480
+      ]
+    },
+    {
+      "parameters": {
+        "mode": "insert",
+        "tableName": "faq_vectors",
+        "options": {}
+      },
+      "id": "c70fe888-dd8b-498a-a6d7-cdf916daa76f",
+      "name": "Insert into PGVector",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        -480
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsonMode": "expressionData",
+        "jsonData": "={{ $json.text }}",
+        "options": {
+          "metadata": {
+            "metadataValues": [
+              {
+                "name": "topic",
+                "value": "={{ $json.topic }}"
+              },
+              {
+                "name": "language",
+                "value": "={{ $json.language }}"
+              }
+            ]
+          }
+        }
+      },
+      "id": "3b04f46e-5b7b-4485-a191-4c67dc110412",
+      "name": "FAQ Document Loader",
+      "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "chunkSize": 1000,
+        "chunkOverlap": 100,
+        "options": {}
+      },
+      "id": "5d61aabb-1d9b-4636-afe0-4a41e40f2d34",
+      "name": "Text Splitter",
+      "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
+      "typeVersion": 1,
+      "position": [
+        1280,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "d3d1b52c-2010-4374-a2e2-d15617ba1acd",
+      "name": "Embeddings (index)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        920,
+        -300
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "content": "### Receive and de-duplicate\nThe trigger's *messageStatusUpdates* option is empty, so sent/delivered/read events don't start executions. *Is Message?* stays as a second guard.\n\nMeta retries webhooks it thinks failed. *Claim Message ID* (INSERT ... ON CONFLICT DO NOTHING) runs for every message type, so a retried delivery never gets a second reply, text or not.",
+        "height": 600,
+        "width": 1580,
+        "color": 7
+      },
+      "id": "e03777e8-5422-4f8c-aa52-2c4bf5d7c075",
+      "name": "Note: Receive",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "updates": [
+          "messages"
+        ],
+        "options": {
+          "messageStatusUpdates": []
+        }
+      },
+      "id": "787cae65-9377-4bb6-acdd-c1b83a6ab766",
+      "name": "WhatsApp Trigger",
+      "type": "n8n-nodes-base.whatsAppTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        80
+      ],
+      "webhookId": "64279ccc-9da2-457b-a4f7-2a818bc9bffc",
+      "credentials": {
+        "whatsAppTriggerApi": {
+          "name": "WhatsApp app (trigger)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7a3cd5aa-ab07-4c7e-a5af-a11ece3b2d72",
+              "name": "sales_chat_id",
+              "value": "REPLACE_WITH_SALES_TELEGRAM_CHAT_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "f310636e-1bfa-42d1-a653-a531b42a5aa4",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cc585735-24dc-476a-a0b8-4d276809ac32",
+              "leftValue": "={{ $json.messages?.[0]?.id }}",
+              "rightValue": "",
+              "operator": {
+                "type": "string",
+                "operation": "exists",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "0e0c3f27-d1c5-4d89-abc5-872314779b77",
+      "name": "Is Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        440,
+        80
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "4b9795f9-4b23-4fb2-a72c-60b69153dffb",
+      "name": "Ignore Status Update",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        660,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO wa_processed_messages (message_id, wa_id) VALUES ($1, $2)\n  ON CONFLICT (message_id) DO NOTHING\n  RETURNING message_id\n)\nSELECT EXISTS (SELECT 1 FROM ins) AS first_delivery;",
+        "options": {
+          "queryReplacement": "={{ [ $json.messages[0].id, $json.contacts?.[0]?.wa_id ?? $json.messages[0].from ?? null ] }}"
+        }
+      },
+      "id": "112ea8bb-7166-4374-a717-69783ccc1031",
+      "name": "Claim Message ID",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        660,
+        -20
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "ee6bcb92-4e9e-400f-a17f-195880507812",
+              "leftValue": "={{ $json.first_delivery }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "a153b73e-fe65-493b-a222-b43e64b523fc",
+      "name": "First Delivery?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        880,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "11819595-8eec-413b-aeb7-bcb85d0b1462",
+              "leftValue": "={{ $('WhatsApp Trigger').item.json.messages[0].type }}",
+              "rightValue": "text",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "6f25d872-967f-4f36-a28e-607c9093e397",
+      "name": "Text Message?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1100,
+        -20
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "660df2f7-fa58-400a-a6bc-e0097f7bda80",
+              "name": "wa_id",
+              "value": "={{ $('WhatsApp Trigger').item.json.contacts?.[0]?.wa_id ?? $('WhatsApp Trigger').item.json.messages[0].from }}",
+              "type": "string"
+            },
+            {
+              "id": "4d8159d4-d562-4317-ac39-f09127223ff4",
+              "name": "profile_name",
+              "value": "={{ $('WhatsApp Trigger').item.json.contacts?.[0]?.profile?.name ?? '' }}",
+              "type": "string"
+            },
+            {
+              "id": "dbda9831-10ee-4b1e-a040-ac9e7b88c8c5",
+              "name": "text",
+              "value": "={{ $('WhatsApp Trigger').item.json.messages[0].text.body.slice(0, 2000) }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "68df8547-1e5d-44a1-a0d7-421c1806701e",
+      "name": "Extract Message",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        -100
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dc2efa49-183c-47ad-a0f5-038806eeaace",
+              "name": "output",
+              "value": "Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c52b8e6c-122e-4856-a303-da82ff789a4e",
+      "name": "Unsupported Message Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1320,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### Answer\nThe agent sees the customer's number and WhatsApp profile name in the prompt. *capture_lead* takes the phone number from the webhook, not from the model, because it is the lead's identity key and a mistyped digit would create a second lead. Memory is keyed per number (`wa:<number>`) in Postgres.\n\nReplies are sent inside WhatsApp's 24-hour customer service window, which is always open here because every reply answers an inbound message. Proactive follow-ups would need approved templates.",
+        "height": 820,
+        "width": 1260,
+        "color": 7
+      },
+      "id": "f4b55a1c-6026-4241-a375-927016c45927",
+      "name": "Note: Answer",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1560,
+        -140
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=Customer WhatsApp number: +{{ $json.wa_id }}\nWhatsApp profile name: {{ $json.profile_name || 'unknown' }}\n\nMessage:\n{{ $json.text }}",
+        "options": {
+          "systemMessage": "You are the WhatsApp front desk of a small Indonesian company. Most customers write in Bahasa Indonesia, sometimes English or a mix; reply in their language. Keep replies under 600 characters, plain text, friendly, no markdown.\n\nTools:\n- faq_knowledge_base: search the company FAQ (prices, products, opening hours, delivery areas, payment methods). Always search before answering a factual question.\n- capture_lead: when someone wants a quotation (penawaran), a bulk/B2B order, a meeting or a callback, save their name, company and need. Ask for missing details first, at most two questions.\n- handoff_to_staff: when the customer asks for a human, is upset, or asks something the FAQ does not cover after one search.\n\nRules:\n- Answer facts only from faq_knowledge_base. If it has no answer, say so and offer a handoff. Never invent prices, stock or promotions.\n- You cannot give discounts, confirm orders or take payments. Those always go to staff via capture_lead or handoff_to_staff.\n- Never ask for OTP codes, passwords or card numbers.",
+          "maxIterations": 6,
+          "enableStreaming": false
+        }
+      },
+      "id": "7889c684-2a09-4b02-a659-2c5cfcc7848a",
+      "name": "Front Desk Agent",
+      "type": "@n8n/n8n-nodes-langchain.agent",
+      "typeVersion": 3.1,
+      "position": [
+        1620,
+        -100
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0.3
+        }
+      },
+      "id": "ac98f201-25ac-429b-a94e-b7fe4226014a",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1580,
+        200
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "sessionIdType": "customKey",
+        "sessionKey": "={{ 'wa:' + $json.wa_id }}",
+        "tableName": "whatsapp_chat_histories",
+        "contextWindowLength": 8
+      },
+      "id": "08402781-b0af-4460-ad51-9fb311852fab",
+      "name": "Conversation Memory",
+      "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
+      "typeVersion": 1.3,
+      "position": [
+        1740,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "mode": "retrieve-as-tool",
+        "toolName": "faq_knowledge_base",
+        "toolDescription": "Search the company FAQ: products, prices, opening hours, delivery areas, payment methods, returns. Input: the customer question in any language.",
+        "tableName": "faq_vectors",
+        "topK": 4,
+        "options": {}
+      },
+      "id": "15c28e74-cee5-4320-a534-7ac7bdee811e",
+      "name": "faq_knowledge_base",
+      "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
+      "typeVersion": 1.1,
+      "position": [
+        1900,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "model": "text-embedding-3-small",
+        "options": {}
+      },
+      "id": "09c5bb28-9927-4d90-adfb-8df7cc7c59ff",
+      "name": "Embeddings (query)",
+      "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1900,
+        400
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Save a sales lead from WhatsApp (quotation, bulk order, meeting or callback request). The phone number is filled in automatically. Returns the lead id.",
+        "operation": "executeQuery",
+        "query": "INSERT INTO leads (phone, name, company, message, source, tier, scored_by, reasons)\nVALUES ($1, NULLIF($2, ''), NULLIF($3, ''), $4, 'whatsapp', 'needs_review', 'whatsapp-agent', 'Captured by the WhatsApp front desk; not scored yet')\nON CONFLICT (contact_key) DO UPDATE SET\n  message = leads.message || E'\\n---\\n' || EXCLUDED.message,\n  updated_at = now()\nRETURNING id;",
+        "options": {
+          "queryReplacement": "={{ [ '+' + $('Extract Message').first().json.wa_id, $fromAI('name', 'Customer name, or empty string', 'string'), $fromAI('company', 'Company name, or empty string', 'string'), $fromAI('need', 'What the customer wants, with quantities, location and timing if mentioned, in English', 'string') ] }}"
+        }
+      },
+      "id": "0c7ccdbc-0a9f-4297-a113-b30d9992ac19",
+      "name": "capture_lead",
+      "type": "n8n-nodes-base.postgresTool",
+      "typeVersion": 2.5,
+      "position": [
+        2080,
+        200
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "descriptionType": "manual",
+        "toolDescription": "Alert the sales/CS Telegram group so a person continues the WhatsApp conversation. Use after capture_lead, or when the customer needs a human.",
+        "chatId": "={{ $('Config').first().json.sales_chat_id }}",
+        "text": "={{ 'WhatsApp handoff\\n' + $fromAI('message', 'Customer number, name, what they want, and why a human is needed', 'string') }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "725051c0-56a3-453e-a5f8-85f2e44c7fdf",
+      "name": "handoff_to_staff",
+      "type": "n8n-nodes-base.telegramTool",
+      "typeVersion": 1.2,
+      "position": [
+        2260,
+        200
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "bc560803-8bff-4cac-a847-096fbe5046bd",
+              "name": "output",
+              "value": "Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "efd86d15-e38c-4a20-aaba-4cf3d5527ea8",
+      "name": "Agent Failed Reply",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1900,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "send",
+        "phoneNumberId": "={{ $('WhatsApp Trigger').item.json.metadata.phone_number_id }}",
+        "recipientPhoneNumber": "={{ $('WhatsApp Trigger').item.json.contacts?.[0]?.wa_id ?? $('WhatsApp Trigger').item.json.messages[0].from }}",
+        "textBody": "={{ $json.output }}",
+        "additionalFields": {}
+      },
+      "id": "74cb3152-2bf1-46a8-ab84-ccd6f668d2e5",
+      "name": "Reply on WhatsApp",
+      "type": "n8n-nodes-base.whatsApp",
+      "typeVersion": 1,
+      "position": [
+        2440,
+        -20
+      ],
+      "credentials": {
+        "whatsAppApi": {
+          "name": "WhatsApp Business Cloud"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Run Re-index": {
+      "main": [
+        [
+          {
+            "node": "Re-index Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Re-index Config": {
+      "main": [
+        [
+          {
+            "node": "Reset Vector Table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reset Vector Table": {
+      "main": [
+        [
+          {
+            "node": "Read FAQ Sheet",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read FAQ Sheet": {
+      "main": [
+        [
+          {
+            "node": "Build FAQ Documents",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build FAQ Documents": {
+      "main": [
+        [
+          {
+            "node": "Insert into PGVector",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "FAQ Document Loader": {
+      "ai_document": [
+        [
+          {
+            "node": "Insert into PGVector",
+            "type": "ai_document",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Splitter": {
+      "ai_textSplitter": [
+        [
+          {
+            "node": "FAQ Document Loader",
+            "type": "ai_textSplitter",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings (index)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "Insert into PGVector",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "WhatsApp Trigger": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Is Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Is Message?": {
+      "main": [
+        [
+          {
+            "node": "Claim Message ID",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignore Status Update",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim Message ID": {
+      "main": [
+        [
+          {
+            "node": "First Delivery?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "First Delivery?": {
+      "main": [
+        [
+          {
+            "node": "Text Message?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Text Message?": {
+      "main": [
+        [
+          {
+            "node": "Extract Message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Unsupported Message Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Message": {
+      "main": [
+        [
+          {
+            "node": "Front Desk Agent",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Front Desk Agent",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Conversation Memory": {
+      "ai_memory": [
+        [
+          {
+            "node": "Front Desk Agent",
+            "type": "ai_memory",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "faq_knowledge_base": {
+      "ai_tool": [
+        [
+          {
+            "node": "Front Desk Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Embeddings (query)": {
+      "ai_embedding": [
+        [
+          {
+            "node": "faq_knowledge_base",
+            "type": "ai_embedding",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "capture_lead": {
+      "ai_tool": [
+        [
+          {
+            "node": "Front Desk Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "handoff_to_staff": {
+      "ai_tool": [
+        [
+          {
+            "node": "Front Desk Agent",
+            "type": "ai_tool",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Front Desk Agent": {
+      "main": [
+        [
+          {
+            "node": "Reply on WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Agent Failed Reply",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Agent Failed Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply on WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Unsupported Message Reply": {
+      "main": [
+        [
+          {
+            "node": "Reply on WhatsApp",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

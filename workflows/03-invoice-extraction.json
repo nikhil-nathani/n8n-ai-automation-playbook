@@ -1,0 +1,1381 @@
+{
+  "name": "03 - Supplier Invoice Extraction & Approval",
+  "nodes": [
+    {
+      "parameters": {
+        "content": "## Accounts payable inbox\nSuppliers email PDF invoices to a shared mailbox (for example `tagihan@` / `invoices@`).\n\n1. IMAP picks up unread mail; each PDF attachment becomes one item.\n2. PDF text → **Information Extractor** with a JSON schema (vendor, NPWP, invoice number, dates, currency, PPN, total, line items).\n3. Deterministic checks in code: required fields, dates, line items add up, subtotal + PPN = total, PPN rate, NPWP length, currency conversion to IDR.\n4. Postgres `ap_invoices` rejects duplicates (same vendor + invoice number).\n5. New invoices go through a loop, one at a time. Those at or above the approval threshold wait for **finance approval in Telegram** from named approvers; smaller ones are auto-approved.\n6. Every outcome lands in the AP register or the review sheet. Nothing is paid by this workflow.\n\nDocs: `docs/03-invoice-extraction.md`",
+        "height": 540,
+        "width": 500,
+        "color": 5
+      },
+      "id": "67f97b32-5ea7-4774-a70f-bd547c5444bc",
+      "name": "Note: Overview",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -560,
+        -500
+      ]
+    },
+    {
+      "parameters": {
+        "mailbox": "INBOX",
+        "postProcessAction": "read",
+        "format": "simple",
+        "downloadAttachments": true,
+        "options": {
+          "customEmailConfig": "[\"UNSEEN\"]"
+        }
+      },
+      "id": "9211eeb4-8c96-4b88-a7d2-8b81f1adc257",
+      "name": "Invoices Mailbox",
+      "type": "n8n-nodes-base.emailReadImap",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "credentials": {
+        "imap": {
+          "name": "Invoices mailbox (IMAP)"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "85c6f39d-e97b-407d-a919-8457ff92c24e",
+              "name": "approval_threshold_idr",
+              "value": 10000000,
+              "type": "number"
+            },
+            {
+              "id": "65e6bac5-fd92-41da-a299-1ebe7b96b6f8",
+              "name": "amount_tolerance_idr",
+              "value": 1000,
+              "type": "number"
+            },
+            {
+              "id": "b0db8d22-fc33-4ae7-afcc-a4faa961f914",
+              "name": "fx_to_idr",
+              "value": "IDR:1, USD:16000, SGD:12000, MYR:3600, AED:4350",
+              "type": "string"
+            },
+            {
+              "id": "14e0e821-4638-40c3-a325-5b2e095dadc2",
+              "name": "finance_chat_id",
+              "value": "REPLACE_WITH_FINANCE_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "5c5c3ee6-09e0-4e7b-ace0-d732f164577a",
+              "name": "sheet_id",
+              "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {},
+        "includeOtherFields": true
+      },
+      "id": "c232a93b-f00c-46c7-a5da-9bf94325d7c1",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        220,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const pdfKeys = Object.keys(item.binary ?? {}).filter((k) => item.binary[k].mimeType === 'application/pdf' || /\\.pdf$/i.test(item.binary[k].fileName ?? ''));\n  const meta = { from: item.json.from, subject: item.json.subject, received_at: item.json.date, message_id: item.json.messageId ?? item.json['message-id'] ?? null };\n  if (pdfKeys.length === 0) {\n    out.push({ json: { ...meta, has_pdf: false } });\n    continue;\n  }\n  for (const key of pdfKeys) {\n    out.push({ json: { ...meta, has_pdf: true, file_name: item.binary[key].fileName }, binary: { data: item.binary[key] } });\n  }\n}\nreturn out;"
+      },
+      "id": "4c72c11a-b32e-42d6-ae0e-c2b7c98ef5a7",
+      "name": "Split PDF Attachments",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "abf14153-f8b0-4c1d-a1ec-9cb921526606",
+              "leftValue": "={{ $json.has_pdf }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "2799750d-1cdf-4ea3-acf2-66bb59a5d5fc",
+      "name": "Has PDF?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        660,
+        0
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "6c364e06-9514-48a7-ae28-05c652ed2d71",
+      "name": "Ignore: No PDF",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        880,
+        160
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Extract\n*Extract from File* reads the PDF text layer. Scanned PDFs without one produce empty text, fail validation and go to the review sheet. See the docs for adding OCR.\n\nThe LLM only **reads**. All arithmetic and business rules live in *Validate Invoice*, where they are testable and deterministic.",
+        "height": 420,
+        "width": 700,
+        "color": 7
+      },
+      "id": "4d3e7158-b9e8-48a9-a575-4388ed054fb9",
+      "name": "Note: Extract",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        840,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "pdf",
+        "binaryPropertyName": "data",
+        "options": {}
+      },
+      "id": "1d2b1082-4fd2-4ed8-a374-c660845b3485",
+      "name": "Extract PDF Text",
+      "type": "n8n-nodes-base.extractFromFile",
+      "typeVersion": 1,
+      "position": [
+        880,
+        -80
+      ],
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "text": "=File: {{ $('Split PDF Attachments').item.json.file_name }}\nEmail subject: {{ $('Split PDF Attachments').item.json.subject }}\n\n{{ $json.text }}",
+        "schemaType": "manual",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"invoice\",\n        \"receipt\",\n        \"quotation\",\n        \"other\"\n      ]\n    },\n    \"vendor_name\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"vendor_npwp\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Indonesian tax ID (NPWP), digits only if present\"\n    },\n    \"invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"faktur_pajak_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Faktur Pajak (tax invoice) serial, if printed\"\n    },\n    \"invoice_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO 4217 code, e.g. IDR, USD, SGD\"\n    },\n    \"subtotal\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"tax_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"PPN / VAT amount\"\n    },\n    \"total_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"bank_account\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Bank name and account number for payment\"\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"unit_price\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"amount\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"amount\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"document_type\",\n    \"vendor_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"currency\",\n    \"total_amount\",\n    \"line_items\"\n  ]\n}",
+        "options": {
+          "systemPromptTemplate": "You extract data from supplier invoices and receipts received by an Indonesian company. Documents are in Bahasa Indonesia or English.\n\nRules:\n- Return null for any field that is not printed on the document. Never guess or calculate a missing value.\n- Amounts are plain numbers. Indonesian documents write \"Rp 1.250.000,00\" for one million two hundred fifty thousand: \".\" groups thousands and \",\" marks decimals.\n- PPN is VAT. \"Jumlah\", \"Total\" and \"Grand Total\" mean the total amount; \"DPP\" is the taxable base (subtotal).\n- Dates as YYYY-MM-DD. \"Jatuh tempo\" is the due date.\n- document_type is \"quotation\" for \"Penawaran Harga\" and \"other\" for anything that is not a bill."
+        }
+      },
+      "id": "0f1fad3a-95f2-4c7d-a1dd-010abfabe04f",
+      "name": "Extract Invoice Fields",
+      "type": "@n8n/n8n-nodes-langchain.informationExtractor",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        -80
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueErrorOutput"
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "value": "gpt-4.1-mini",
+          "mode": "list",
+          "cachedResultName": "gpt-4.1-mini"
+        },
+        "options": {
+          "temperature": 0
+        }
+      },
+      "id": "d9d7cef4-4a41-4eaa-a7f1-bfb0aa08412b",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.2,
+      "position": [
+        1100,
+        140
+      ],
+      "credentials": {
+        "openAiApi": {
+          "name": "OpenAI account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst fx = Object.fromEntries(String(cfg.fx_to_idr).split(',').map((p) => p.split(':').map((s) => s.trim())).map(([c, r]) => [c.toUpperCase(), Number(r)]));\nconst tolerance = Number(cfg.amount_tolerance_idr);\n\nreturn $input.all().map((item, i) => {\n  const src = $('Split PDF Attachments').itemMatching(i)?.json ?? {};\n  const x = item.json.output ?? {};\n  const issues = [];\n  const warnings = [];\n  const isDate = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));\n  const currency = (x.currency ?? 'IDR').toUpperCase();\n\n  if (x.document_type !== 'invoice' && x.document_type !== 'receipt') issues.push('not an invoice or receipt (' + x.document_type + ')');\n  if (!x.vendor_name) issues.push('vendor name missing');\n  if (!x.invoice_number) issues.push('invoice number missing');\n  if (!isDate(x.invoice_date)) issues.push('invoice date missing or not YYYY-MM-DD');\n  if (x.due_date && !isDate(x.due_date)) issues.push('due date is not a valid date');\n  if (typeof x.total_amount !== 'number' || x.total_amount <= 0) issues.push('total amount missing');\n  if (!fx[currency]) issues.push('currency ' + currency + ' has no rate in Config.fx_to_idr');\n\n  const rate = fx[currency] ?? null;\n  const toIdr = (v) => (typeof v === 'number' && rate ? v * rate : null);\n  const lineSum = (x.line_items ?? []).reduce((s, li) => s + (Number(li.amount) || 0), 0);\n\n  if (typeof x.subtotal === 'number' && lineSum > 0 && Math.abs(toIdr(lineSum) - toIdr(x.subtotal)) > tolerance) {\n    issues.push('line items (' + lineSum + ') do not add up to subtotal (' + x.subtotal + ')');\n  }\n  if (typeof x.subtotal === 'number' && typeof x.total_amount === 'number' && Math.abs(toIdr(x.subtotal + (x.tax_amount ?? 0)) - toIdr(x.total_amount)) > tolerance) {\n    issues.push('subtotal + tax does not equal total');\n  }\n  if (currency === 'IDR' && x.subtotal > 0 && x.tax_amount > 0) {\n    const ppn = x.tax_amount / x.subtotal;\n    if (![0.11, 0.12].some((r) => Math.abs(ppn - r) < 0.005)) warnings.push('PPN rate is ' + (ppn * 100).toFixed(1) + '%, expected 11% or 12%');\n  }\n  const npwp = (x.vendor_npwp ?? '').replace(/\\D/g, '');\n  if (npwp && npwp.length !== 15 && npwp.length !== 16) warnings.push('NPWP should have 15 or 16 digits');\n\n  const total_idr = toIdr(x.total_amount);\n  return {\n    json: {\n      valid: issues.length === 0,\n      issues: issues.join('; '),\n      warnings: warnings.join('; '),\n      dedupe_key: [npwp || String(x.vendor_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''), String(x.invoice_number ?? '').toUpperCase().replace(/\\s/g, '')].join('|'),\n      vendor_name: x.vendor_name,\n      vendor_npwp: npwp || null,\n      invoice_number: x.invoice_number,\n      faktur_pajak_number: x.faktur_pajak_number ?? null,\n      invoice_date: x.invoice_date,\n      due_date: x.due_date ?? null,\n      currency,\n      subtotal: x.subtotal ?? null,\n      tax_amount: x.tax_amount ?? null,\n      total_amount: x.total_amount ?? null,\n      total_idr: total_idr === null ? null : Math.round(total_idr),\n      bank_account: x.bank_account ?? null,\n      line_item_count: (x.line_items ?? []).length,\n      file_name: src.file_name,\n      email_from: src.from,\n      email_subject: src.subject,\n    },\n  };\n});"
+      },
+      "id": "538934e1-cdb2-4763-a65c-a6b732187703",
+      "name": "Validate Invoice",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1340,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "cb672936-03ea-4fec-a8aa-8c07204d526d",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "884fe6e8-c76a-4eb0-add2-fafa8dcdbe38",
+      "name": "Valid?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1560,
+        -80
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 2. Register and approve\n`ON CONFLICT (dedupe_key) DO NOTHING` catches the common case of a supplier resending the same invoice. The query always returns one row, so duplicates are reported instead of disappearing silently.\n\n*Send and Wait* sends one message and pauses the whole execution, so *One Invoice at a Time* loops over new invoices: each one above the threshold gets its own approval message, in sequence.\n\nApproval happens inside the Telegram chat and only the user IDs in *approverIds* can tap the buttons. The responder's name goes into `decided_by`. No answer within 72 h counts as rejected.",
+        "height": 480,
+        "width": 1960,
+        "color": 7
+      },
+      "id": "a4dc597e-8042-4d06-a10d-90520cb326db",
+      "name": "Note: Register",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1760,
+        -560
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH ins AS (\n  INSERT INTO ap_invoices (dedupe_key, vendor_name, vendor_npwp, invoice_number, invoice_date, due_date, currency, total_amount, total_idr, file_name, email_from, status)\n  VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11, 'pending_approval')\n  ON CONFLICT (dedupe_key) DO NOTHING\n  RETURNING id\n)\nSELECT (SELECT id FROM ins) AS id,\n       EXISTS (SELECT 1 FROM ins) AS inserted,\n       (SELECT status FROM ap_invoices WHERE dedupe_key = $1) AS existing_status;",
+        "options": {
+          "queryReplacement": "={{ [ $json.dedupe_key, $json.vendor_name, $json.vendor_npwp ?? null, $json.invoice_number, $json.invoice_date, $json.due_date ?? null, $json.currency, $json.total_amount, $json.total_idr, $json.file_name ?? null, $json.email_from ?? null ] }}"
+        }
+      },
+      "id": "2fe584f9-15fa-4f82-a1b2-dc4b9abab8d1",
+      "name": "Register Invoice",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        1800,
+        -200
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "1b1aca0d-2b4f-4024-abf9-9191d4522d2c",
+              "leftValue": "={{ $json.inserted }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "01a8d365-5774-4c12-a278-a496f3d22e2c",
+      "name": "New Invoice?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2020,
+        -200
+      ]
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.finance_chat_id }}",
+        "text": "={{ 'Duplicate invoice ignored: ' + $('Validate Invoice').item.json.vendor_name + ' #' + $('Validate Invoice').item.json.invoice_number + ' (already ' + $json.existing_status + '). File: ' + $('Validate Invoice').item.json.file_name }}",
+        "additionalFields": {
+          "appendAttribution": false,
+          "disable_notification": true
+        }
+      },
+      "id": "becf25cf-2163-48f0-ac90-55aaf83027cb",
+      "name": "Telegram: Duplicate",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        -40
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "2a756966-904f-4bf0-a839-539d55175158",
+      "name": "One Invoice at a Time",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        2240,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a1db68de-5f08-4476-a39a-58c93e1b2d8d",
+              "leftValue": "={{ $('Validate Invoice').item.json.total_idr }}",
+              "rightValue": "={{ $('Config').first().json.approval_threshold_idr }}",
+              "operator": {
+                "type": "number",
+                "operation": "gte"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "1e7ee0cf-888f-4a0e-afdb-6a62c062acd5",
+      "name": "Needs Approval?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2460,
+        -300
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "sendAndWait",
+        "responseType": "approval",
+        "chatId": "={{ $('Config').first().json.finance_chat_id }}",
+        "message": "={{ 'Approve supplier invoice for payment?\\n\\nVendor: ' + $('Validate Invoice').item.json.vendor_name + '\\nInvoice: ' + $('Validate Invoice').item.json.invoice_number + '\\nAmount: ' + $('Validate Invoice').item.json.currency + ' ' + Number($('Validate Invoice').item.json.total_amount).toLocaleString('id-ID') + ' (' + 'Rp ' + Number($('Validate Invoice').item.json.total_idr).toLocaleString('id-ID') + ')\\nDue: ' + ($('Validate Invoice').item.json.due_date ?? 'not stated') + '\\nPay to: ' + ($('Validate Invoice').item.json.bank_account ?? 'not stated') + ($('Validate Invoice').item.json.warnings ? '\\nWarnings: ' + $('Validate Invoice').item.json.warnings : '') + '\\nFile: ' + $('Validate Invoice').item.json.file_name }}",
+        "approvalOptions": {
+          "values": {
+            "approvalType": "double",
+            "approveLabel": "Approve",
+            "disapproveLabel": "Reject"
+          }
+        },
+        "chatApproval": true,
+        "approverIds": "REPLACE_WITH_FINANCE_APPROVER_TELEGRAM_USER_IDS",
+        "postDecisionBehavior": "showOutcome",
+        "options": {
+          "limitWaitTime": {
+            "values": {
+              "limitType": "afterTimeInterval",
+              "resumeAmount": 72,
+              "resumeUnit": "hours"
+            }
+          }
+        }
+      },
+      "id": "d340bbc0-a655-405b-a0cd-2d2e44b2abaa",
+      "name": "Ask Finance Approval",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2680,
+        -420
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "45b82484-df35-4c0f-a197-ed5cfc7e27ef",
+              "leftValue": "={{ $json.data?.approved }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "looseTypeValidation": true,
+        "options": {}
+      },
+      "id": "222792bb-da9d-4b8e-a955-b772de6c178b",
+      "name": "Approved?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2900,
+        -420
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6b8677e0-5564-42a4-a69b-bceb6bcd885a",
+              "name": "invoice_id",
+              "value": "={{ $('Register Invoice').item.json.id }}",
+              "type": "number"
+            },
+            {
+              "id": "998d6935-1e12-44a2-aa3d-8703879e8f11",
+              "name": "status",
+              "value": "approved_for_payment",
+              "type": "string"
+            },
+            {
+              "id": "f143dc6b-8b22-49a7-a107-ec8c6c398897",
+              "name": "decided_by",
+              "value": "={{ 'telegram: ' + ($json.data?.responder?.name ?? $json.data?.responder?.id ?? 'unknown approver') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ef7b2a03-7d76-4632-a2b4-a6271618196f",
+      "name": "Status: Approved",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3120,
+        -500
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "7adfc4dc-1d9c-418a-aa14-6572346917a3",
+              "name": "invoice_id",
+              "value": "={{ $('Register Invoice').item.json.id }}",
+              "type": "number"
+            },
+            {
+              "id": "a78d33b8-c9cb-4835-afd1-ef16ae50bee4",
+              "name": "status",
+              "value": "rejected",
+              "type": "string"
+            },
+            {
+              "id": "813a033b-fae3-4b5d-a22f-c22ea39da8e2",
+              "name": "decided_by",
+              "value": "={{ 'telegram: ' + ($json.data?.responder?.name ?? $json.data?.responder?.id ?? 'no answer within 72 h') }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "cdc0d84f-6630-4efa-ab58-7944811685b9",
+      "name": "Status: Rejected",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3120,
+        -340
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0402a97d-584d-4162-a55f-1b7f0c73fbaa",
+              "name": "invoice_id",
+              "value": "={{ $('Register Invoice').item.json.id }}",
+              "type": "number"
+            },
+            {
+              "id": "38128b4a-eebb-4579-a1ad-46a6149af2f6",
+              "name": "status",
+              "value": "approved_for_payment",
+              "type": "string"
+            },
+            {
+              "id": "7aec9461-08ab-4472-a9be-851b251de9af",
+              "name": "decided_by",
+              "value": "auto (below threshold)",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a934bb2e-fc78-4b2b-a0be-b9145e8426bd",
+      "name": "Status: Auto-approved",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        3120,
+        -180
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE ap_invoices SET status = $2, decided_by = $3, decided_at = now() WHERE id = $1 RETURNING id, status, decided_by;",
+        "options": {
+          "queryReplacement": "={{ [ $json.invoice_id, $json.status, $json.decided_by ] }}"
+        }
+      },
+      "id": "74bff427-c3e8-420e-af4c-072280da41da",
+      "name": "Update Status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.5,
+      "position": [
+        3340,
+        -340
+      ],
+      "credentials": {
+        "postgres": {
+          "name": "Automation DB (Postgres)"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Config').first().json.sheet_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "AP Register",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "defineBelow",
+          "value": {
+            "logged_at": "={{ $now.toISO() }}",
+            "status": "={{ $json.status }}",
+            "decided_by": "={{ $json.decided_by }}",
+            "vendor_name": "={{ $('Validate Invoice').item.json.vendor_name }}",
+            "vendor_npwp": "={{ $('Validate Invoice').item.json.vendor_npwp }}",
+            "invoice_number": "={{ $('Validate Invoice').item.json.invoice_number }}",
+            "faktur_pajak_number": "={{ $('Validate Invoice').item.json.faktur_pajak_number }}",
+            "invoice_date": "={{ $('Validate Invoice').item.json.invoice_date }}",
+            "due_date": "={{ $('Validate Invoice').item.json.due_date }}",
+            "currency": "={{ $('Validate Invoice').item.json.currency }}",
+            "subtotal": "={{ $('Validate Invoice').item.json.subtotal }}",
+            "tax_amount": "={{ $('Validate Invoice').item.json.tax_amount }}",
+            "total_amount": "={{ $('Validate Invoice').item.json.total_amount }}",
+            "total_idr": "={{ $('Validate Invoice').item.json.total_idr }}",
+            "bank_account": "={{ $('Validate Invoice').item.json.bank_account }}",
+            "warnings": "={{ $('Validate Invoice').item.json.warnings }}",
+            "file_name": "={{ $('Validate Invoice').item.json.file_name }}",
+            "email_from": "={{ $('Validate Invoice').item.json.email_from }}"
+          },
+          "matchingColumns": [],
+          "schema": [
+            {
+              "id": "logged_at",
+              "displayName": "logged_at",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "status",
+              "displayName": "status",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "decided_by",
+              "displayName": "decided_by",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_name",
+              "displayName": "vendor_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "vendor_npwp",
+              "displayName": "vendor_npwp",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_number",
+              "displayName": "invoice_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "faktur_pajak_number",
+              "displayName": "faktur_pajak_number",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "invoice_date",
+              "displayName": "invoice_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "due_date",
+              "displayName": "due_date",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "currency",
+              "displayName": "currency",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "subtotal",
+              "displayName": "subtotal",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "tax_amount",
+              "displayName": "tax_amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_amount",
+              "displayName": "total_amount",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "total_idr",
+              "displayName": "total_idr",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "bank_account",
+              "displayName": "bank_account",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "warnings",
+              "displayName": "warnings",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "file_name",
+              "displayName": "file_name",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "email_from",
+              "displayName": "email_from",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "ea4faf6d-473a-4b31-a5c2-3d2bbeeaacd5",
+      "name": "Append to AP Register",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        3560,
+        -340
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "### 3. Review queue\nAnything that fails extraction or validation goes to the *Needs Review* sheet with the reason, and finance gets a Telegram message. The original email stays in the mailbox (marked read) for manual handling.",
+        "height": 400,
+        "width": 760,
+        "color": 3
+      },
+      "id": "7377fd55-4104-4cb2-a069-66f9b416c5df",
+      "name": "Note: Review",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1100,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "9fd2910e-10d3-4d5b-ab86-8cf04336c997",
+              "name": "stage",
+              "value": "validation",
+              "type": "string"
+            },
+            {
+              "id": "9f99927a-16c9-4041-ace8-32fe24b8dd07",
+              "name": "reason",
+              "value": "={{ $json.issues }}",
+              "type": "string"
+            },
+            {
+              "id": "1ebaf78d-2dff-410a-a080-589d0eb66183",
+              "name": "vendor_name",
+              "value": "={{ $json.vendor_name }}",
+              "type": "string"
+            },
+            {
+              "id": "773faf6c-dfc6-4b53-ae5c-0ad315f82a59",
+              "name": "invoice_number",
+              "value": "={{ $json.invoice_number }}",
+              "type": "string"
+            },
+            {
+              "id": "f887b4f3-de57-4106-af73-54ccfd4826da",
+              "name": "total_amount",
+              "value": "={{ $json.total_amount }}",
+              "type": "string"
+            },
+            {
+              "id": "1c3db981-694f-4cb0-af0c-24abb6ca14b8",
+              "name": "currency",
+              "value": "={{ $json.currency }}",
+              "type": "string"
+            },
+            {
+              "id": "cc2acbf8-9f95-4343-a0c1-aaa4e6a2f570",
+              "name": "file_name",
+              "value": "={{ $json.file_name }}",
+              "type": "string"
+            },
+            {
+              "id": "405a91cd-dbb3-43dc-a9fb-0a2faf0152f3",
+              "name": "email_from",
+              "value": "={{ $json.email_from }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "801894e7-00bd-49f0-a0b1-e4c2d3559977",
+      "name": "Review Row: Failed Checks",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1780,
+        80
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "0f2da381-b34b-45d0-a030-1f67908ce296",
+              "name": "stage",
+              "value": "extraction",
+              "type": "string"
+            },
+            {
+              "id": "92022819-744e-404d-a28f-646c34d912f8",
+              "name": "reason",
+              "value": "={{ String($json.error?.message ?? $json.error ?? 'unknown error').slice(0, 300) }}",
+              "type": "string"
+            },
+            {
+              "id": "7515aa81-d888-421b-ace0-a8cd7d4eb4ce",
+              "name": "vendor_name",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "294cb367-b137-4915-a996-02317d901164",
+              "name": "invoice_number",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "01e51204-c5d7-4050-acae-1a6eb0d22c9f",
+              "name": "total_amount",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6517b22f-3536-4785-a6b7-0f68098168a8",
+              "name": "currency",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "353ea606-f109-43bd-a2b8-4c2c2c8d3fce",
+              "name": "file_name",
+              "value": "={{ $('Split PDF Attachments').item.json.file_name }}",
+              "type": "string"
+            },
+            {
+              "id": "5dff74d5-b101-46e8-a695-84c624ea4fc3",
+              "name": "email_from",
+              "value": "={{ $('Split PDF Attachments').item.json.from }}",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "0e0d6621-fa46-4c35-aeba-a3ff5929569d",
+      "name": "Review Row: Extraction Error",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        1340,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": {
+          "__rl": true,
+          "value": "={{ $('Config').first().json.sheet_id }}",
+          "mode": "id"
+        },
+        "sheetName": {
+          "__rl": true,
+          "value": "Needs Review",
+          "mode": "name"
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "ead52e0c-98ee-4832-a8a2-e1956511a859",
+      "name": "Append to Needs Review",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [
+        2020,
+        240
+      ],
+      "credentials": {
+        "googleSheetsOAuth2Api": {
+          "name": "Google Sheets account"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "chatId": "={{ $('Config').first().json.finance_chat_id }}",
+        "text": "={{ 'Invoice needs manual review (' + $json.stage + '): ' + ($json.file_name ?? 'unknown file') + ' from ' + ($json.email_from ?? 'unknown sender') + '\\nReason: ' + $json.reason }}",
+        "additionalFields": {
+          "appendAttribution": false
+        }
+      },
+      "id": "8b04f663-7de5-40d5-a399-2d6c49a3fa9a",
+      "name": "Telegram: Needs Review",
+      "type": "n8n-nodes-base.telegram",
+      "typeVersion": 1.2,
+      "position": [
+        2240,
+        240
+      ],
+      "credentials": {
+        "telegramApi": {
+          "name": "Telegram bot"
+        }
+      },
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Invoices Mailbox": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Split PDF Attachments",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split PDF Attachments": {
+      "main": [
+        [
+          {
+            "node": "Has PDF?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Has PDF?": {
+      "main": [
+        [
+          {
+            "node": "Extract PDF Text",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Ignore: No PDF",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract PDF Text": {
+      "main": [
+        [
+          {
+            "node": "Extract Invoice Fields",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review Row: Extraction Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "Extract Invoice Fields",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Extract Invoice Fields": {
+      "main": [
+        [
+          {
+            "node": "Validate Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review Row: Extraction Error",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Validate Invoice": {
+      "main": [
+        [
+          {
+            "node": "Valid?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Valid?": {
+      "main": [
+        [
+          {
+            "node": "Register Invoice",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Review Row: Failed Checks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Register Invoice": {
+      "main": [
+        [
+          {
+            "node": "New Invoice?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "New Invoice?": {
+      "main": [
+        [
+          {
+            "node": "One Invoice at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Telegram: Duplicate",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "One Invoice at a Time": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Needs Approval?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Needs Approval?": {
+      "main": [
+        [
+          {
+            "node": "Ask Finance Approval",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status: Auto-approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Ask Finance Approval": {
+      "main": [
+        [
+          {
+            "node": "Approved?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Approved?": {
+      "main": [
+        [
+          {
+            "node": "Status: Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Status: Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status: Approved": {
+      "main": [
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status: Rejected": {
+      "main": [
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status: Auto-approved": {
+      "main": [
+        [
+          {
+            "node": "Update Status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Update Status": {
+      "main": [
+        [
+          {
+            "node": "Append to AP Register",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to AP Register": {
+      "main": [
+        [
+          {
+            "node": "One Invoice at a Time",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Row: Failed Checks": {
+      "main": [
+        [
+          {
+            "node": "Append to Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Review Row: Extraction Error": {
+      "main": [
+        [
+          {
+            "node": "Append to Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Append to Needs Review": {
+      "main": [
+        [
+          {
+            "node": "Telegram: Needs Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "callerPolicy": "workflowsFromSameOwner"
+  },
+  "tags": [],
+  "meta": {
+    "templateCredsSetupCompleted": false
+  }
+}

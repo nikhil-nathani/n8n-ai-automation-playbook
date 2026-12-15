@@ -1,0 +1,22 @@
+# Secrets: never commit the real environment file
+.env
+.env.*
+!.env.example
+
+# Local data, backups and dumps
+backups/
+*.dump
+*.sql.gz
+n8n_data/
+postgres_data/
+
+# Node
+node_modules/
+npm-debug.log*
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+*.log
