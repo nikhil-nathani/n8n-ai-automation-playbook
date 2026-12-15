@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## 07:00 back-office digest on Telegram\nEvery day at 07:00 WIB, weekends included, so Saturday and Sunday each get their own report:\n\n1. Two SQL queries: daily metrics for the last 8 days (orders, revenue in IDR, refunds, leads, tickets) and a backlog snapshot (open tickets, invoices waiting for approval, payables due in 7 days).\n2. **Code computes every number**: yesterday vs the previous 7-day average, % change, a \"notable\" flag.\n3. The LLM only **writes**: a short summary in Bahasa Indonesia or English, using the given numbers.\n4. If the LLM call fails, the plain-number version is sent instead. The digest always arrives.\n\nDocs: `docs/05-daily-kpi-digest.md`",
+        "content": "## 07:00 back-office digest on Telegram\nEvery day at 07:00 (instance time zone, `GENERIC_TIMEZONE`), weekends included, so Saturday and Sunday each get their own report:\n\n1. Two SQL queries: daily metrics for the last 8 days (orders, revenue in the preset currency, refunds, leads, tickets) and a backlog snapshot (open tickets, invoices waiting for approval, payables due in 7 days).\n2. **Code computes every number**: yesterday vs the previous 7-day average, % change, a \"notable\" flag.\n3. The LLM only **writes**: a short summary in the staff language from **Config**, copying the pre-formatted money strings.\n4. If the LLM call fails, the plain-number version is sent instead. The digest always arrives.\n\nDocs: `docs/05-daily-kpi-digest.md`",
         "height": 420,
         "width": 500,
         "color": 5
@@ -42,26 +42,39 @@
         "assignments": {
           "assignments": [
             {
-              "id": "ab18da01-4af3-4851-a3f3-77cd76b4d49c",
-              "name": "report_timezone",
-              "value": "Asia/Jakarta",
+              "id": "167ffc15-7400-4946-aedb-fb34b2c104dd",
+              "name": "region",
+              "value": "ID",
               "type": "string"
             },
             {
-              "id": "d226140c-5b4d-4446-ab7e-b11f7e813056",
-              "name": "report_language",
-              "value": "Bahasa Indonesia",
+              "id": "8bd2ec2c-fcef-43f0-a147-df46b402c0e3",
+              "name": "staff_language",
+              "value": "",
               "type": "string"
             },
             {
-              "id": "89716a1e-b219-44fb-a05c-22f82c8bcd39",
+              "id": "42f18a81-813d-4c13-af0f-14a27eda4c73",
+              "name": "timezone",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "db6b7099-e19a-48fb-ae48-222a02eec61d",
+              "name": "currency",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6181fd7d-3282-4d38-aa7f-e3c340747d4c",
               "name": "digest_chat_id",
               "value": "REPLACE_WITH_MANAGEMENT_TELEGRAM_CHAT_ID",
               "type": "string"
             }
           ]
         },
-        "options": {}
+        "options": {},
+        "includeOtherFields": true
       },
       "id": "2f76e902-fcea-42b3-ab88-1c939b1eff53",
       "name": "Config",
@@ -74,9 +87,22 @@
     },
     {
       "parameters": {
-        "content": "### 1. Numbers are computed, not generated\nDays are bucketed in the report time zone (`AT TIME ZONE`), so \"yesterday\" means yesterday in Jakarta, not UTC.\n\n*Backlog Snapshot* has **Execute Once** on: the daily query returns 8 rows and the snapshot must run once, not 8 times.",
+        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+      },
+      "id": "86c4bab4-f733-4c7e-a2e2-15815ec36c53",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "### 1. Numbers are computed, not generated\nDays are bucketed in the report time zone (`AT TIME ZONE`), so \"yesterday\" means yesterday in the preset's time zone, not UTC.\n\n*Backlog Snapshot* has **Execute Once** on: the daily query returns 8 rows and the snapshot must run once, not 8 times.",
         "height": 480,
-        "width": 700,
+        "width": 920,
         "color": 7
       },
       "id": "2d9c3e1c-8386-45a1-ae30-3bf9ea3dd562",
@@ -91,9 +117,9 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH days AS (\n  SELECT generate_series(\n    date_trunc('day', now() AT TIME ZONE $1) - interval '8 days',\n    date_trunc('day', now() AT TIME ZONE $1) - interval '1 day',\n    interval '1 day') AS day\n),\no AS (\n  SELECT date_trunc('day', created_at AT TIME ZONE $1) AS day,\n         count(*) FILTER (WHERE status <> 'cancelled') AS orders,\n         coalesce(sum(total_amount) FILTER (WHERE status IN ('paid', 'shipped', 'delivered')), 0) AS revenue_idr,\n         count(*) FILTER (WHERE status = 'refunded') AS refunds\n  FROM orders\n  WHERE created_at >= now() - interval '10 days' AND currency = 'IDR'\n  GROUP BY 1\n),\nl AS (\n  SELECT date_trunc('day', received_at AT TIME ZONE $1) AS day,\n         count(*) AS leads,\n         count(*) FILTER (WHERE tier = 'hot') AS hot_leads\n  FROM leads\n  WHERE received_at >= now() - interval '10 days'\n  GROUP BY 1\n),\nt AS (\n  SELECT date_trunc('day', created_at AT TIME ZONE $1) AS day, count(*) AS tickets_opened\n  FROM support_tickets\n  WHERE created_at >= now() - interval '10 days'\n  GROUP BY 1\n)\nSELECT to_char(d.day, 'YYYY-MM-DD') AS day,\n       coalesce(o.orders, 0)::int AS orders,\n       coalesce(o.revenue_idr, 0)::bigint AS revenue_idr,\n       coalesce(o.refunds, 0)::int AS refunds,\n       coalesce(l.leads, 0)::int AS leads,\n       coalesce(l.hot_leads, 0)::int AS hot_leads,\n       coalesce(t.tickets_opened, 0)::int AS tickets_opened\nFROM days d\nLEFT JOIN o ON o.day = d.day\nLEFT JOIN l ON l.day = d.day\nLEFT JOIN t ON t.day = d.day\nORDER BY d.day;",
+        "query": "WITH days AS (\n  SELECT generate_series(\n    date_trunc('day', now() AT TIME ZONE $1) - interval '8 days',\n    date_trunc('day', now() AT TIME ZONE $1) - interval '1 day',\n    interval '1 day') AS day\n),\no AS (\n  SELECT date_trunc('day', created_at AT TIME ZONE $1) AS day,\n         count(*) FILTER (WHERE status <> 'cancelled') AS orders,\n         coalesce(sum(total_amount) FILTER (WHERE status IN ('paid', 'shipped', 'delivered')), 0) AS revenue,\n         count(*) FILTER (WHERE status = 'refunded') AS refunds\n  FROM orders\n  WHERE created_at >= now() - interval '10 days' AND currency = $2\n  GROUP BY 1\n),\nl AS (\n  SELECT date_trunc('day', received_at AT TIME ZONE $1) AS day,\n         count(*) AS leads,\n         count(*) FILTER (WHERE tier = 'hot') AS hot_leads\n  FROM leads\n  WHERE received_at >= now() - interval '10 days'\n  GROUP BY 1\n),\nt AS (\n  SELECT date_trunc('day', created_at AT TIME ZONE $1) AS day, count(*) AS tickets_opened\n  FROM support_tickets\n  WHERE created_at >= now() - interval '10 days'\n  GROUP BY 1\n)\nSELECT to_char(d.day, 'YYYY-MM-DD') AS day,\n       coalesce(o.orders, 0)::int AS orders,\n       coalesce(o.revenue, 0)::float8 AS revenue,\n       coalesce(o.refunds, 0)::int AS refunds,\n       coalesce(l.leads, 0)::int AS leads,\n       coalesce(l.hot_leads, 0)::int AS hot_leads,\n       coalesce(t.tickets_opened, 0)::int AS tickets_opened\nFROM days d\nLEFT JOIN o ON o.day = d.day\nLEFT JOIN l ON l.day = d.day\nLEFT JOIN t ON t.day = d.day\nORDER BY d.day;",
         "options": {
-          "queryReplacement": "={{ [ $json.report_timezone ] }}"
+          "queryReplacement": "={{ [ $json.timezone, $json.currency ] }}"
         }
       },
       "id": "6a304499-a4bd-4c78-a617-03c072cdc9aa",
@@ -101,7 +127,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        440,
+        660,
         0
       ],
       "credentials": {
@@ -116,15 +142,17 @@
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "SELECT\n  (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'pending'))::int AS open_tickets,\n  (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'pending') AND created_at < now() - interval '24 hours')::int AS open_over_24h,\n  (SELECT count(*) FROM ap_invoices WHERE status = 'pending_approval')::int AS invoices_awaiting_approval,\n  (SELECT coalesce(sum(total_idr), 0) FROM ap_invoices WHERE status = 'approved_for_payment' AND due_date <= current_date + 7)::bigint AS payables_due_7d_idr;",
-        "options": {}
+        "query": "SELECT\n  (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'pending'))::int AS open_tickets,\n  (SELECT count(*) FROM support_tickets WHERE status IN ('open', 'pending') AND created_at < now() - interval '24 hours')::int AS open_over_24h,\n  (SELECT count(*) FROM ap_invoices WHERE status = 'pending_approval')::int AS invoices_awaiting_approval,\n  (SELECT coalesce(sum(total_base), 0) FROM ap_invoices\n    WHERE status = 'approved_for_payment' AND base_currency = $1 AND due_date <= current_date + 7)::float8 AS payables_due_7d;",
+        "options": {
+          "queryReplacement": "={{ [ $('Settings').first().json.currency ] }}"
+        }
       },
       "id": "d428e50f-eef8-4fab-a2a9-1b906255ba4d",
       "name": "Backlog Snapshot",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        660,
+        880,
         0
       ],
       "credentials": {
@@ -139,14 +167,14 @@
     },
     {
       "parameters": {
-        "jsCode": "const rows = $('Daily Metrics (8 days)').all().map((i) => i.json);\nconst backlog = $('Backlog Snapshot').first().json;\nif (rows.length < 2) throw new Error('Expected 8 daily rows, got ' + rows.length);\n\nconst yesterday = rows[rows.length - 1];\nconst prior = rows.slice(0, -1);\nconst metrics = ['orders', 'revenue_idr', 'refunds', 'leads', 'hot_leads', 'tickets_opened'].map((key) => {\n  const avg = prior.reduce((s, r) => s + Number(r[key]), 0) / prior.length;\n  const value = Number(yesterday[key]);\n  const delta_pct = avg === 0 ? null : Math.round(((value - avg) / avg) * 100);\n  return { key, yesterday: value, avg_prev_7d: Math.round(avg * 10) / 10, delta_pct, notable: delta_pct !== null && Math.abs(delta_pct) >= 30 && (value >= 5 || avg >= 5) };\n});\n\nconst rp = (n) => 'Rp ' + Math.round(Number(n)).toLocaleString('id-ID');\nconst fmt = (m) => (m.key.endsWith('_idr') ? rp(m.yesterday) : m.yesterday) + ' (7d avg ' + (m.key.endsWith('_idr') ? rp(m.avg_prev_7d) : m.avg_prev_7d) + (m.delta_pct === null ? '' : ', ' + (m.delta_pct > 0 ? '+' : '') + m.delta_pct + '%') + ')';\nconst plain_text = [\n  'Back-office numbers for ' + yesterday.day,\n  ...metrics.map((m) => '- ' + m.key + ': ' + fmt(m)),\n  '- open tickets: ' + backlog.open_tickets + ' (' + backlog.open_over_24h + ' older than 24h)',\n  '- invoices awaiting approval: ' + backlog.invoices_awaiting_approval,\n  '- payables due in 7 days: ' + rp(backlog.payables_due_7d_idr),\n].join('\\n');\n\nreturn [{ json: { day: yesterday.day, metrics, backlog, plain_text } }];"
+        "jsCode": "// <region-lib: formatMoney>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nfunction formatMoney(value, settings, currency) {\n  if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'n/a';\n  const code = String(currency || settings.currency).toUpperCase();\n  const decimals = code === settings.currency ? settings.currency_decimals : 2;\n  return new Intl.NumberFormat(settings.locale, {\n    style: 'currency',\n    currency: code,\n    currencyDisplay: settings.currency_display || 'symbol',\n    minimumFractionDigits: decimals,\n    maximumFractionDigits: decimals,\n  }).format(Number(value));\n}\n// </region-lib>\n\nconst settings = $('Settings').first().json;\nconst rows = $('Daily Metrics (8 days)').all().map((i) => i.json);\nconst backlog = $('Backlog Snapshot').first().json;\nif (rows.length < 2) throw new Error('Expected 8 daily rows, got ' + rows.length);\n\nconst MONEY = new Set(['revenue']);\nconst show = (key, v) => (MONEY.has(key) ? formatMoney(v, settings) : String(v));\nconst yesterday = rows[rows.length - 1];\nconst prior = rows.slice(0, -1);\nconst metrics = ['orders', 'revenue', 'refunds', 'leads', 'hot_leads', 'tickets_opened'].map((key) => {\n  const avg = prior.reduce((s, r) => s + Number(r[key]), 0) / prior.length;\n  const value = Number(yesterday[key]);\n  const delta_pct = avg === 0 ? null : Math.round(((value - avg) / avg) * 100);\n  return {\n    key,\n    yesterday: value,\n    avg_prev_7d: Math.round(avg * 10) / 10,\n    yesterday_display: show(key, value),\n    avg_prev_7d_display: show(key, avg),\n    delta_pct,\n    notable: delta_pct !== null && Math.abs(delta_pct) >= 30 && (value >= 5 || avg >= 5),\n  };\n});\n\nconst payables_due_7d_display = formatMoney(backlog.payables_due_7d, settings);\nconst plain_text = [\n  'Back-office numbers for ' + yesterday.day,\n  ...metrics.map((m) => '- ' + m.key + ': ' + m.yesterday_display + ' (7d avg ' + m.avg_prev_7d_display + (m.delta_pct === null ? '' : ', ' + (m.delta_pct > 0 ? '+' : '') + m.delta_pct + '%') + ')'),\n  '- open tickets: ' + backlog.open_tickets + ' (' + backlog.open_over_24h + ' older than 24h)',\n  '- invoices awaiting approval: ' + backlog.invoices_awaiting_approval,\n  '- payables due in 7 days: ' + payables_due_7d_display,\n].join('\\n');\n\nreturn [{ json: { day: yesterday.day, metrics, backlog: { ...backlog, payables_due_7d_display }, plain_text } }];"
       },
       "id": "5908ccd6-5f1c-49a0-a679-287f78997353",
       "name": "Compute KPIs",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        880,
+        1100,
         0
       ]
     },
@@ -162,7 +190,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1060,
+        1280,
         -300
       ]
     },
@@ -173,7 +201,7 @@
         "messages": {
           "messageValues": [
             {
-              "message": "=You write the 07:00 back-office digest for the owner and team leads of an Indonesian SME. You receive pre-computed numbers as JSON.\n\nRules:\n- Use ONLY the numbers provided. Do not calculate new figures, do not round differently, do not guess causes as facts.\n- Format money as \"Rp 12.500.000\" (Indonesian thousands separator).\n- Start with one sentence on the overall picture, then at most 5 bullet points (lines starting with \"- \"), most important first. Mention every metric flagged \"notable\" and the ticket backlog if open_over_24h > 0.\n- End with one suggested action for today, phrased as a suggestion.\n- Plain text only, no markdown symbols other than \"- \", no emoji. Max 900 characters.\n- Write in {{ $('Config').first().json.report_language }}."
+              "message": "=You write the 07:00 back-office digest for the owner and team leads of a small business in {{ $('Settings').first().json.region_name }}. You receive pre-computed numbers as JSON.\n\nRules:\n- Use ONLY the numbers provided. Do not calculate new figures, do not round differently, do not guess causes as facts.\n- For money, copy the *_display strings exactly; they are already formatted for the local currency.\n- Start with one sentence on the overall picture, then at most 5 bullet points (lines starting with \"- \"), most important first. Mention every metric flagged \"notable\" and the ticket backlog if open_over_24h > 0.\n- End with one suggested action for today, phrased as a suggestion.\n- Plain text only, no markdown symbols other than \"- \", no emoji. Max 900 characters.\n- Write in {{ $('Settings').first().json.staff_language }}."
             }
           ]
         }
@@ -183,7 +211,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
       "position": [
-        1120,
+        1340,
         -80
       ],
       "retryOnFail": true,
@@ -208,7 +236,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
       "position": [
-        1120,
+        1340,
         140
       ],
       "credentials": {
@@ -222,7 +250,7 @@
         "assignments": {
           "assignments": [
             {
-              "id": "945fd000-e3f3-446f-a0a9-ba7ad4923ea1",
+              "id": "d8f3fc0d-e11e-476c-a3f0-f75b8dfc976f",
               "name": "text",
               "value": "={{ $('Compute KPIs').first().json.plain_text + '\\n\\n(AI summary unavailable today)' }}",
               "type": "string"
@@ -236,13 +264,13 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1340,
+        1560,
         100
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.digest_chat_id }}",
+        "chatId": "={{ $('Settings').first().json.digest_chat_id }}",
         "text": "={{ $json.text }}",
         "additionalFields": {
           "appendAttribution": false,
@@ -254,7 +282,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1560,
+        1780,
         -80
       ],
       "credentials": {
@@ -281,6 +309,17 @@
       ]
     },
     "Config": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
       "main": [
         [
           {
@@ -369,8 +408,7 @@
   "settings": {
     "executionOrder": "v1",
     "saveManualExecutions": true,
-    "callerPolicy": "workflowsFromSameOwner",
-    "timezone": "Asia/Jakarta"
+    "callerPolicy": "workflowsFromSameOwner"
   },
   "tags": [],
   "meta": {

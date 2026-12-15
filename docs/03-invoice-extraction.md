@@ -4,13 +4,13 @@ File: [`workflows/03-invoice-extraction.json`](../workflows/03-invoice-extractio
 
 ```mermaid
 flowchart LR
-    M["IMAP: unread mail<br/>invoices@ mailbox"] --> C["Config"] --> S["Split PDF Attachments"] --> H{"Has PDF?"}
+    M["IMAP: unread mail<br/>invoices@ mailbox"] --> C["Config + Settings<br/>region preset"] --> S["Split PDF Attachments"] --> H{"Has PDF?"}
     H -- no --> N["Ignore"]
-    H -- yes --> T["Extract PDF Text"] --> X["Information Extractor<br/>GPT + JSON schema"] --> V["Validate Invoice<br/>sums, PPN, NPWP, FX to IDR"]
+    H -- yes --> T["Extract PDF Text"] --> X["Information Extractor<br/>GPT + JSON schema"] --> V["Validate Invoice<br/>sums, tax rate, tax ID, FX to base"]
     V --> OK{"Valid?"}
     OK -- yes --> R[("Postgres ap_invoices<br/>dedupe")] --> NEW{"New?"}
     NEW -- no --> DUP["Telegram: duplicate"]
-    NEW -- yes --> LP["One Invoice at a Time<br/>loop"] --> TH{"total_idr >= threshold?"}
+    NEW -- yes --> LP["One Invoice at a Time<br/>loop"] --> TH{"total_base >= threshold?"}
     TH -- yes --> AP["Telegram: Approve / Reject<br/>named approvers, 72 h"] --> D{"Approved?"}
     D -- yes --> SA["approved_for_payment"]
     D -- no --> SR["rejected"]
@@ -28,21 +28,21 @@ flowchart LR
 
 ## The problem
 
-Suppliers email PDF invoices to a shared mailbox. An admin opens each one, types vendor, invoice number, dates, PPN and total into the payables spreadsheet, checks that it hasn't already been entered, and asks the finance head before anything large is paid. Typing errors and duplicate payments are the expensive mistakes.
+Suppliers email PDF invoices to a shared mailbox. An admin opens each one, types vendor, invoice number, dates, tax and total into the payables spreadsheet, checks that it hasn't already been entered, and asks the finance head before anything large is paid. Typing errors and duplicate payments are the expensive mistakes.
 
 ## How it works
 
 1. The IMAP trigger reads unread mail and marks it read. Each PDF attachment becomes its own item, so one email with three invoices gives three rows.
-2. *Extract from File* takes the PDF text layer. The **Information Extractor** fills a JSON schema with vendor, NPWP, invoice number, Faktur Pajak number, dates, currency, subtotal, PPN, total, bank account and line items. The system prompt covers Indonesian conventions: `Rp 1.250.000,00` notation, *DPP*, *PPN*, *Jatuh tempo*, and *Penawaran Harga* (a quotation, which is not a bill). Missing fields must be `null`, never guessed.
+2. *Extract from File* takes the PDF text layer. The **Information Extractor** fills a JSON schema with vendor, tax ID, invoice number, separate tax invoice number, dates, currency, subtotal, tax, total, bank account and line items. The system prompt is generic, and the region preset adds its local conventions (`invoice_hints`). For Indonesia these are `Rp 1.250.000,00` notation, *DPP*, *PPN*, *Jatuh tempo*, NPWP, Faktur Pajak and *Penawaran Harga* (a quotation, which is not a bill). For the UAE they cover bilingual Arabic/English documents and the TRN; for Australia, "inc. GST" totals and the ABN. Missing fields must be `null`, never guessed.
 3. *Validate Invoice* does all the arithmetic and rules in code:
    - required fields present, dates real and in `YYYY-MM-DD`,
-   - line items add up to the subtotal and subtotal + PPN = total, within `amount_tolerance_idr`,
-   - PPN rate near 11 % or 12 % (a warning, not a block),
-   - NPWP has 15 or 16 digits (a warning),
-   - currency converted to IDR with the rates in Config (`fx_to_idr`), and an unknown currency blocks the invoice.
-4. Dedupe: `INSERT ... ON CONFLICT (dedupe_key) DO NOTHING`, where the key is the NPWP (or the normalised vendor name) plus the normalised invoice number. The query always returns exactly one row with `inserted` true or false, so a duplicate produces a Telegram note instead of silently vanishing.
+   - line items add up to the subtotal and subtotal + tax = total, within `amount_tolerance` (compared in the base currency),
+   - the tax rate matches one of the preset's `tax_rates`: PPN 11% or 12% (ID), GST 9% (SG), VAT 5% (AE), GST 10% (AU), or the rates you set for your EU country. This is a warning, not a block, and it only runs for domestic-currency invoices that charge tax,
+   - the tax ID matches the preset's format: NPWP 15 or 16 digits, SG GST registration number, 15-digit TRN, 11-digit ABN, or an EU VAT ID with country prefix (a warning),
+   - the total is converted to the base currency with the preset's `fx_rates` (overridable in Config), and a currency with no rate blocks the invoice.
+4. Dedupe: `INSERT ... ON CONFLICT (dedupe_key) DO NOTHING`, where the key is the tax ID (or the normalised vendor name) plus the normalised invoice number. The query always returns exactly one row with `inserted` true or false, so a duplicate produces a Telegram note instead of silently vanishing.
 5. New invoices go through *One Invoice at a Time* (Loop Over Items, batch size 1). Telegram *Send and Wait* sends one message and pauses the whole execution, so without the loop only the first invoice of a batch would get an approval message and the rest would stay `pending_approval` with no alert. One IMAP poll can return several emails, and one email can carry several PDFs, so this happens in normal use. With the loop, approvals arrive one after another.
-6. At or above `approval_threshold_idr` (default Rp 10.000.000), the finance group gets a message with vendor, amount in original currency and IDR, due date, bank account and any warnings, plus Approve and Reject buttons inside the chat. Only the Telegram user IDs in *approverIds* can use the buttons; anyone else gets a "not authorized" popup. The execution pauses up to 72 hours, and no answer counts as a rejection. Below the threshold the invoice is auto-approved, and that is recorded as such.
+6. At or above `approval_threshold` (Rp 10.000.000 with the ID preset, SGD 5,000 with SG, and so on), the finance group gets a message with vendor, amount in the original currency and in the base currency, due date, bank account and any warnings, plus Approve and Reject buttons inside the chat. Only the Telegram user IDs in *approverIds* can use the buttons; anyone else gets a "not authorized" popup. The execution pauses up to 72 hours, and no answer counts as a rejection. Below the threshold the invoice is auto-approved, and that is recorded as such.
 7. Postgres `ap_invoices` holds the status and `decided_by`, which records the approver's Telegram name (or "no answer within 72 h", or "auto (below threshold)"). The Google Sheet *AP Register* is what finance works from day to day.
 
 The workflow **never pays anything**. `approved_for_payment` is a status for the person who runs the bank transfer.
@@ -75,7 +75,7 @@ Email Trigger (IMAP), Edit Fields (Set), Code, If, Extract from File, Informatio
 
 ## Setup
 
-1. Import, then set **Config**: approval threshold, tolerance, FX rates, finance chat ID, Sheet ID.
+1. Import, then set **Config**: `region`, finance chat ID and Sheet ID. Leave `approval_threshold`, `amount_tolerance`, `tax_rates`, `fx_rates` and `currency` empty to use the preset, or fill them in. EU users should set `tax_rates` to their country's rates.
 2. In *Ask Finance Approval*, replace `REPLACE_WITH_FINANCE_APPROVER_TELEGRAM_USER_IDS` with the numeric Telegram user IDs of the people allowed to approve, comma-separated. Ask each approver to message `@userinfobot` to get their ID.
 3. In-chat approval needs n8n reachable over public HTTPS (`N8N_WEBHOOK_URL`). Without it, n8n falls back to link buttons, which anyone who sees the message can open.
 4. Create the two sheet tabs. *AP Register* headers match the columns in the *Append to AP Register* node; *Needs Review* uses `stage, reason, vendor_name, invoice_number, total_amount, currency, file_name, email_from`.
@@ -84,9 +84,9 @@ Email Trigger (IMAP), Edit Fields (Set), Code, If, Extract from File, Informatio
 ## Limitations
 
 - No OCR. To handle scans, send the PDF page images to a vision-capable model (or an OCR API) when the text layer is empty, then feed that text into the same extractor.
-- FX rates are static Config values. They are fine for the approval threshold, not for bookkeeping; your accounting system should use the transaction-date rate.
+- FX rates are static preset or Config values. They are fine for the approval threshold, not for bookkeeping; your accounting system should use the transaction-date rate.
 - Dedupe relies on the vendor printing the same invoice number each time. A vendor that reissues with a new number is a different invoice.
-- Faktur Pajak validation (checking the e-Faktur QR code against DJP) is not included.
+- No checks against government registries (Indonesian e-Faktur QR codes, the EU VIES VAT check, the Australian ABN lookup). The tax ID check is a format check only.
 - Approvals are sequential. While one invoice waits for an answer, the ones behind it in the same batch wait too.
 
 ## Estimated time saved

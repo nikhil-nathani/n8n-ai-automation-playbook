@@ -55,6 +55,12 @@ test('README links every workflow file', () => {
   for (const file of workflowFiles) assert.ok(readme.includes(`workflows/${basename(file)}`), `README does not link ${basename(file)}`);
 });
 
+test('README links the region presets doc', () => {
+  const readme = readFileSync(join(root, 'README.md'), 'utf8');
+  assert.ok(readme.includes('docs/region-presets.md'));
+  assert.ok(existsSync(join(root, 'docs', 'region-presets.md')));
+});
+
 test('minimal fixture is valid', () => {
   assert.deepEqual(validateWorkflow(minimalWorkflow()), []);
 });

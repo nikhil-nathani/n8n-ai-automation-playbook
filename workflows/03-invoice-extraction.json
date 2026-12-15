@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Accounts payable inbox\nSuppliers email PDF invoices to a shared mailbox (for example `tagihan@` / `invoices@`).\n\n1. IMAP picks up unread mail; each PDF attachment becomes one item.\n2. PDF text → **Information Extractor** with a JSON schema (vendor, NPWP, invoice number, dates, currency, PPN, total, line items).\n3. Deterministic checks in code: required fields, dates, line items add up, subtotal + PPN = total, PPN rate, NPWP length, currency conversion to IDR.\n4. Postgres `ap_invoices` rejects duplicates (same vendor + invoice number).\n5. New invoices go through a loop, one at a time. Those at or above the approval threshold wait for **finance approval in Telegram** from named approvers; smaller ones are auto-approved.\n6. Every outcome lands in the AP register or the review sheet. Nothing is paid by this workflow.\n\nDocs: `docs/03-invoice-extraction.md`",
+        "content": "## Accounts payable inbox\nSuppliers email PDF invoices to a shared mailbox (for example `tagihan@` / `invoices@`).\n\n1. IMAP picks up unread mail; each PDF attachment becomes one item.\n2. PDF text → **Information Extractor** with a JSON schema (vendor, tax ID, invoice number, dates, currency, tax, total, line items). The prompt adds the local conventions from the region preset (with the default Indonesia preset: NPWP, PPN, DPP, Faktur Pajak, `Rp 1.250.000,00`).\n3. Deterministic checks in code: required fields, dates, line items add up, subtotal + tax = total, tax rate against the preset's rates (11%/12% PPN for Indonesia, 9% GST for Singapore, ...), tax ID format, conversion to the base currency.\n4. Postgres `ap_invoices` rejects duplicates (same vendor + invoice number).\n5. New invoices go through a loop, one at a time. Those at or above the approval threshold wait for **finance approval in Telegram** from named approvers; smaller ones are auto-approved.\n6. Every outcome lands in the AP register or the review sheet. Nothing is paid by this workflow.\n\nDocs: `docs/03-invoice-extraction.md`",
         "height": 540,
         "width": 500,
         "color": 5
@@ -46,31 +46,49 @@
         "assignments": {
           "assignments": [
             {
-              "id": "85c6f39d-e97b-407d-a919-8457ff92c24e",
-              "name": "approval_threshold_idr",
-              "value": 10000000,
-              "type": "number"
-            },
-            {
-              "id": "65e6bac5-fd92-41da-a299-1ebe7b96b6f8",
-              "name": "amount_tolerance_idr",
-              "value": 1000,
-              "type": "number"
-            },
-            {
-              "id": "b0db8d22-fc33-4ae7-afcc-a4faa961f914",
-              "name": "fx_to_idr",
-              "value": "IDR:1, USD:16000, SGD:12000, MYR:3600, AED:4350",
+              "id": "2e4fc5ed-3284-416c-a2ca-b12accd519e7",
+              "name": "region",
+              "value": "ID",
               "type": "string"
             },
             {
-              "id": "14e0e821-4638-40c3-a325-5b2e095dadc2",
+              "id": "dbbb25dc-30ae-4c4e-a2c8-7afffd865324",
+              "name": "currency",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "e52e4e9d-e9b1-4e9e-ab4f-f147e87f2e6d",
+              "name": "approval_threshold",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "7dba81ec-76e7-4183-a848-28dc0275060c",
+              "name": "amount_tolerance",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "ed550933-00ae-4570-ab5e-f93596d8b429",
+              "name": "tax_rates",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "6b5cbf88-5f7e-40e8-ab5e-07b1f2cfae26",
+              "name": "fx_rates",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "a6eda089-9ab3-48c3-a2a7-5d6231542980",
               "name": "finance_chat_id",
               "value": "REPLACE_WITH_FINANCE_TELEGRAM_CHAT_ID",
               "type": "string"
             },
             {
-              "id": "5c5c3ee6-09e0-4e7b-ace0-d732f164577a",
+              "id": "39cd3282-0bb2-4504-a7bc-2c5bda4539ae",
               "name": "sheet_id",
               "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
               "type": "string"
@@ -91,6 +109,19 @@
     },
     {
       "parameters": {
+        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+      },
+      "id": "6678b33b-ef89-47d9-a701-4cf69c94bd54",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const pdfKeys = Object.keys(item.binary ?? {}).filter((k) => item.binary[k].mimeType === 'application/pdf' || /\\.pdf$/i.test(item.binary[k].fileName ?? ''));\n  const meta = { from: item.json.from, subject: item.json.subject, received_at: item.json.date, message_id: item.json.messageId ?? item.json['message-id'] ?? null };\n  if (pdfKeys.length === 0) {\n    out.push({ json: { ...meta, has_pdf: false } });\n    continue;\n  }\n  for (const key of pdfKeys) {\n    out.push({ json: { ...meta, has_pdf: true, file_name: item.binary[key].fileName }, binary: { data: item.binary[key] } });\n  }\n}\nreturn out;"
       },
       "id": "4c72c11a-b32e-42d6-ae0e-c2b7c98ef5a7",
@@ -98,7 +129,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        440,
+        660,
         0
       ]
     },
@@ -113,7 +144,7 @@
           },
           "conditions": [
             {
-              "id": "abf14153-f8b0-4c1d-a1ec-9cb921526606",
+              "id": "93fd6b31-51af-4717-a57c-62c0945e2a37",
               "leftValue": "={{ $json.has_pdf }}",
               "rightValue": "",
               "operator": {
@@ -133,7 +164,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        660,
+        880,
         0
       ]
     },
@@ -144,7 +175,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        880,
+        1100,
         160
       ]
     },
@@ -160,7 +191,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        840,
+        1060,
         -300
       ]
     },
@@ -175,7 +206,7 @@
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1,
       "position": [
-        880,
+        1100,
         -80
       ],
       "onError": "continueErrorOutput"
@@ -184,9 +215,9 @@
       "parameters": {
         "text": "=File: {{ $('Split PDF Attachments').item.json.file_name }}\nEmail subject: {{ $('Split PDF Attachments').item.json.subject }}\n\n{{ $json.text }}",
         "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"invoice\",\n        \"receipt\",\n        \"quotation\",\n        \"other\"\n      ]\n    },\n    \"vendor_name\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"vendor_npwp\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Indonesian tax ID (NPWP), digits only if present\"\n    },\n    \"invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"faktur_pajak_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Faktur Pajak (tax invoice) serial, if printed\"\n    },\n    \"invoice_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO 4217 code, e.g. IDR, USD, SGD\"\n    },\n    \"subtotal\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"tax_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"PPN / VAT amount\"\n    },\n    \"total_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"bank_account\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Bank name and account number for payment\"\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"unit_price\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"amount\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"amount\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"document_type\",\n    \"vendor_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"currency\",\n    \"total_amount\",\n    \"line_items\"\n  ]\n}",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"invoice\",\n        \"receipt\",\n        \"quotation\",\n        \"other\"\n      ]\n    },\n    \"vendor_name\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"vendor_tax_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Supplier tax registration number as printed (NPWP, GST no., TRN, ABN, VAT ID)\"\n    },\n    \"invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"tax_invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Separate tax invoice serial if printed (e.g. Faktur Pajak number)\"\n    },\n    \"invoice_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO 4217 code, e.g. IDR, SGD, AED, AUD, EUR, USD\"\n    },\n    \"subtotal\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"Amount before tax\"\n    },\n    \"tax_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"VAT / GST / PPN amount\"\n    },\n    \"total_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"bank_account\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Bank name and account number or IBAN for payment\"\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"unit_price\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"amount\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"amount\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"document_type\",\n    \"vendor_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"currency\",\n    \"total_amount\",\n    \"line_items\"\n  ]\n}",
         "options": {
-          "systemPromptTemplate": "You extract data from supplier invoices and receipts received by an Indonesian company. Documents are in Bahasa Indonesia or English.\n\nRules:\n- Return null for any field that is not printed on the document. Never guess or calculate a missing value.\n- Amounts are plain numbers. Indonesian documents write \"Rp 1.250.000,00\" for one million two hundred fifty thousand: \".\" groups thousands and \",\" marks decimals.\n- PPN is VAT. \"Jumlah\", \"Total\" and \"Grand Total\" mean the total amount; \"DPP\" is the taxable base (subtotal).\n- Dates as YYYY-MM-DD. \"Jatuh tempo\" is the due date.\n- document_type is \"quotation\" for \"Penawaran Harga\" and \"other\" for anything that is not a bill."
+          "systemPromptTemplate": "=You extract data from supplier invoices and receipts received by a small business in {{ $('Settings').first().json.region_name }}.\n\nRules:\n- Return null for any field that is not printed on the document. Never guess or calculate a missing value.\n- Amounts are plain numbers with \".\" as the decimal point, whatever notation the document uses.\n- Dates as YYYY-MM-DD.\n- document_type is \"quotation\" for a quote or price offer and \"other\" for anything that is not a bill.\n\nLocal conventions: {{ $('Settings').first().json.invoice_hints }}"
         }
       },
       "id": "0f1fad3a-95f2-4c7d-a1dd-010abfabe04f",
@@ -194,7 +225,7 @@
       "type": "@n8n/n8n-nodes-langchain.informationExtractor",
       "typeVersion": 1,
       "position": [
-        1100,
+        1320,
         -80
       ],
       "retryOnFail": true,
@@ -219,7 +250,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
       "position": [
-        1100,
+        1320,
         140
       ],
       "credentials": {
@@ -230,14 +261,14 @@
     },
     {
       "parameters": {
-        "jsCode": "const cfg = $('Config').first().json;\nconst fx = Object.fromEntries(String(cfg.fx_to_idr).split(',').map((p) => p.split(':').map((s) => s.trim())).map(([c, r]) => [c.toUpperCase(), Number(r)]));\nconst tolerance = Number(cfg.amount_tolerance_idr);\n\nreturn $input.all().map((item, i) => {\n  const src = $('Split PDF Attachments').itemMatching(i)?.json ?? {};\n  const x = item.json.output ?? {};\n  const issues = [];\n  const warnings = [];\n  const isDate = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));\n  const currency = (x.currency ?? 'IDR').toUpperCase();\n\n  if (x.document_type !== 'invoice' && x.document_type !== 'receipt') issues.push('not an invoice or receipt (' + x.document_type + ')');\n  if (!x.vendor_name) issues.push('vendor name missing');\n  if (!x.invoice_number) issues.push('invoice number missing');\n  if (!isDate(x.invoice_date)) issues.push('invoice date missing or not YYYY-MM-DD');\n  if (x.due_date && !isDate(x.due_date)) issues.push('due date is not a valid date');\n  if (typeof x.total_amount !== 'number' || x.total_amount <= 0) issues.push('total amount missing');\n  if (!fx[currency]) issues.push('currency ' + currency + ' has no rate in Config.fx_to_idr');\n\n  const rate = fx[currency] ?? null;\n  const toIdr = (v) => (typeof v === 'number' && rate ? v * rate : null);\n  const lineSum = (x.line_items ?? []).reduce((s, li) => s + (Number(li.amount) || 0), 0);\n\n  if (typeof x.subtotal === 'number' && lineSum > 0 && Math.abs(toIdr(lineSum) - toIdr(x.subtotal)) > tolerance) {\n    issues.push('line items (' + lineSum + ') do not add up to subtotal (' + x.subtotal + ')');\n  }\n  if (typeof x.subtotal === 'number' && typeof x.total_amount === 'number' && Math.abs(toIdr(x.subtotal + (x.tax_amount ?? 0)) - toIdr(x.total_amount)) > tolerance) {\n    issues.push('subtotal + tax does not equal total');\n  }\n  if (currency === 'IDR' && x.subtotal > 0 && x.tax_amount > 0) {\n    const ppn = x.tax_amount / x.subtotal;\n    if (![0.11, 0.12].some((r) => Math.abs(ppn - r) < 0.005)) warnings.push('PPN rate is ' + (ppn * 100).toFixed(1) + '%, expected 11% or 12%');\n  }\n  const npwp = (x.vendor_npwp ?? '').replace(/\\D/g, '');\n  if (npwp && npwp.length !== 15 && npwp.length !== 16) warnings.push('NPWP should have 15 or 16 digits');\n\n  const total_idr = toIdr(x.total_amount);\n  return {\n    json: {\n      valid: issues.length === 0,\n      issues: issues.join('; '),\n      warnings: warnings.join('; '),\n      dedupe_key: [npwp || String(x.vendor_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''), String(x.invoice_number ?? '').toUpperCase().replace(/\\s/g, '')].join('|'),\n      vendor_name: x.vendor_name,\n      vendor_npwp: npwp || null,\n      invoice_number: x.invoice_number,\n      faktur_pajak_number: x.faktur_pajak_number ?? null,\n      invoice_date: x.invoice_date,\n      due_date: x.due_date ?? null,\n      currency,\n      subtotal: x.subtotal ?? null,\n      tax_amount: x.tax_amount ?? null,\n      total_amount: x.total_amount ?? null,\n      total_idr: total_idr === null ? null : Math.round(total_idr),\n      bank_account: x.bank_account ?? null,\n      line_item_count: (x.line_items ?? []).length,\n      file_name: src.file_name,\n      email_from: src.from,\n      email_subject: src.subject,\n    },\n  };\n});"
+        "jsCode": "// <region-lib: convertToBase formatMoney>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nfunction convertToBase(value, currency, settings) {\n  const rate = settings.fx_rates[String(currency || '').toUpperCase()];\n  if (typeof value !== 'number' || !Number.isFinite(value) || !rate) return null;\n  return Math.round(value * rate * 100) / 100;\n}\n\nfunction formatMoney(value, settings, currency) {\n  if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'n/a';\n  const code = String(currency || settings.currency).toUpperCase();\n  const decimals = code === settings.currency ? settings.currency_decimals : 2;\n  return new Intl.NumberFormat(settings.locale, {\n    style: 'currency',\n    currency: code,\n    currencyDisplay: settings.currency_display || 'symbol',\n    minimumFractionDigits: decimals,\n    maximumFractionDigits: decimals,\n  }).format(Number(value));\n}\n// </region-lib>\n\nconst settings = $('Settings').first().json;\nconst taxIdPattern = settings.tax_id_pattern ? new RegExp(settings.tax_id_pattern) : null;\n\nreturn $input.all().map((item, i) => {\n  const src = $('Split PDF Attachments').itemMatching(i)?.json ?? {};\n  const x = item.json.output ?? {};\n  const issues = [];\n  const warnings = [];\n  const isDate = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));\n  const currency = String(x.currency || settings.currency).toUpperCase();\n  const toBase = (v) => convertToBase(v, currency, settings);\n\n  if (x.document_type !== 'invoice' && x.document_type !== 'receipt') issues.push('not an invoice or receipt (' + x.document_type + ')');\n  if (!x.vendor_name) issues.push('vendor name missing');\n  if (!x.invoice_number) issues.push('invoice number missing');\n  if (!isDate(x.invoice_date)) issues.push('invoice date missing or not YYYY-MM-DD');\n  if (x.due_date && !isDate(x.due_date)) issues.push('due date is not a valid date');\n  if (typeof x.total_amount !== 'number' || x.total_amount <= 0) issues.push('total amount missing');\n  if (!settings.fx_rates[currency]) issues.push('no exchange rate for ' + currency + '; add it to fx_rates in Config');\n\n  // Arithmetic is compared in the base currency so one tolerance works for every invoice currency.\n  const lineSum = (x.line_items ?? []).reduce((s, li) => s + (Number(li.amount) || 0), 0);\n  if (typeof x.subtotal === 'number' && lineSum > 0 && Math.abs(toBase(lineSum) - toBase(x.subtotal)) > settings.amount_tolerance) {\n    issues.push('line items (' + lineSum + ') do not add up to subtotal (' + x.subtotal + ')');\n  }\n  if (typeof x.subtotal === 'number' && typeof x.total_amount === 'number' && Math.abs(toBase(x.subtotal + (x.tax_amount ?? 0)) - toBase(x.total_amount)) > settings.amount_tolerance) {\n    issues.push('subtotal + ' + settings.tax_name + ' does not equal total');\n  }\n  // Rate check only for domestic invoices; foreign suppliers usually charge no local tax.\n  if (currency === settings.currency && x.subtotal > 0 && x.tax_amount > 0 && settings.tax_rates.length) {\n    const rate = x.tax_amount / x.subtotal;\n    if (!settings.tax_rates.some((r) => Math.abs(rate - r) < 0.005)) {\n      warnings.push(settings.tax_name + ' rate is ' + (rate * 100).toFixed(1) + '%, expected ' + settings.tax_rates.map((r) => +(r * 100).toFixed(1) + '%').join(' or '));\n    }\n  }\n  const taxId = String(x.vendor_tax_id ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');\n  if (taxId && taxIdPattern && !taxIdPattern.test(taxId)) warnings.push(settings.tax_id_name + ' \"' + x.vendor_tax_id + '\" does not look valid');\n\n  const totalBase = toBase(x.total_amount);\n  return {\n    json: {\n      valid: issues.length === 0,\n      issues: issues.join('; '),\n      warnings: warnings.join('; '),\n      dedupe_key: [taxId || String(x.vendor_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''), String(x.invoice_number ?? '').toUpperCase().replace(/\\s/g, '')].join('|'),\n      vendor_name: x.vendor_name,\n      vendor_tax_id: taxId || null,\n      invoice_number: x.invoice_number,\n      tax_invoice_number: x.tax_invoice_number ?? null,\n      invoice_date: x.invoice_date,\n      due_date: x.due_date ?? null,\n      currency,\n      subtotal: x.subtotal ?? null,\n      tax_amount: x.tax_amount ?? null,\n      total_amount: x.total_amount ?? null,\n      total_base: totalBase,\n      base_currency: settings.currency,\n      total_display: formatMoney(x.total_amount, settings, currency),\n      total_base_display: formatMoney(totalBase, settings),\n      bank_account: x.bank_account ?? null,\n      line_item_count: (x.line_items ?? []).length,\n      file_name: src.file_name,\n      email_from: src.from,\n      email_subject: src.subject,\n    },\n    pairedItem: { item: i },\n  };\n});"
       },
       "id": "538934e1-cdb2-4763-a65c-a6b732187703",
       "name": "Validate Invoice",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1340,
+        1560,
         -80
       ]
     },
@@ -252,7 +283,7 @@
           },
           "conditions": [
             {
-              "id": "cb672936-03ea-4fec-a8aa-8c07204d526d",
+              "id": "b558af37-f36e-48d9-a580-48229fa2fcb5",
               "leftValue": "={{ $json.valid }}",
               "rightValue": "",
               "operator": {
@@ -272,7 +303,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1560,
+        1780,
         -80
       ]
     },
@@ -288,16 +319,16 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1760,
+        1980,
         -560
       ]
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "WITH ins AS (\n  INSERT INTO ap_invoices (dedupe_key, vendor_name, vendor_npwp, invoice_number, invoice_date, due_date, currency, total_amount, total_idr, file_name, email_from, status)\n  VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11, 'pending_approval')\n  ON CONFLICT (dedupe_key) DO NOTHING\n  RETURNING id\n)\nSELECT (SELECT id FROM ins) AS id,\n       EXISTS (SELECT 1 FROM ins) AS inserted,\n       (SELECT status FROM ap_invoices WHERE dedupe_key = $1) AS existing_status;",
+        "query": "WITH ins AS (\n  INSERT INTO ap_invoices (dedupe_key, vendor_name, vendor_tax_id, invoice_number, invoice_date, due_date, currency, total_amount, total_base, base_currency, file_name, email_from, status)\n  VALUES ($1, $2, $3, $4, $5::date, $6::date, $7, $8, $9, $10, $11, $12, 'pending_approval')\n  ON CONFLICT (dedupe_key) DO NOTHING\n  RETURNING id\n)\nSELECT (SELECT id FROM ins) AS id,\n       EXISTS (SELECT 1 FROM ins) AS inserted,\n       (SELECT status FROM ap_invoices WHERE dedupe_key = $1) AS existing_status;",
         "options": {
-          "queryReplacement": "={{ [ $json.dedupe_key, $json.vendor_name, $json.vendor_npwp ?? null, $json.invoice_number, $json.invoice_date, $json.due_date ?? null, $json.currency, $json.total_amount, $json.total_idr, $json.file_name ?? null, $json.email_from ?? null ] }}"
+          "queryReplacement": "={{ [ $json.dedupe_key, $json.vendor_name, $json.vendor_tax_id ?? null, $json.invoice_number, $json.invoice_date, $json.due_date ?? null, $json.currency, $json.total_amount, $json.total_base, $json.base_currency, $json.file_name ?? null, $json.email_from ?? null ] }}"
         }
       },
       "id": "2fe584f9-15fa-4f82-a1b2-dc4b9abab8d1",
@@ -305,7 +336,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        1800,
+        2020,
         -200
       ],
       "credentials": {
@@ -328,7 +359,7 @@
           },
           "conditions": [
             {
-              "id": "1b1aca0d-2b4f-4024-abf9-9191d4522d2c",
+              "id": "289a9687-6550-4f74-a495-68cdccb63731",
               "leftValue": "={{ $json.inserted }}",
               "rightValue": "",
               "operator": {
@@ -348,13 +379,13 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2020,
+        2240,
         -200
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.finance_chat_id }}",
+        "chatId": "={{ $('Settings').first().json.finance_chat_id }}",
         "text": "={{ 'Duplicate invoice ignored: ' + $('Validate Invoice').item.json.vendor_name + ' #' + $('Validate Invoice').item.json.invoice_number + ' (already ' + $json.existing_status + '). File: ' + $('Validate Invoice').item.json.file_name }}",
         "additionalFields": {
           "appendAttribution": false,
@@ -366,7 +397,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2240,
+        2460,
         -40
       ],
       "credentials": {
@@ -387,7 +418,7 @@
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
       "position": [
-        2240,
+        2460,
         -300
       ]
     },
@@ -402,9 +433,9 @@
           },
           "conditions": [
             {
-              "id": "a1db68de-5f08-4476-a39a-58c93e1b2d8d",
-              "leftValue": "={{ $('Validate Invoice').item.json.total_idr }}",
-              "rightValue": "={{ $('Config').first().json.approval_threshold_idr }}",
+              "id": "ecd94df7-77d0-4ad2-a18e-207c270e1849",
+              "leftValue": "={{ $('Validate Invoice').item.json.total_base }}",
+              "rightValue": "={{ $('Settings').first().json.approval_threshold }}",
               "operator": {
                 "type": "number",
                 "operation": "gte"
@@ -421,7 +452,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2460,
+        2680,
         -300
       ]
     },
@@ -429,8 +460,8 @@
       "parameters": {
         "operation": "sendAndWait",
         "responseType": "approval",
-        "chatId": "={{ $('Config').first().json.finance_chat_id }}",
-        "message": "={{ 'Approve supplier invoice for payment?\\n\\nVendor: ' + $('Validate Invoice').item.json.vendor_name + '\\nInvoice: ' + $('Validate Invoice').item.json.invoice_number + '\\nAmount: ' + $('Validate Invoice').item.json.currency + ' ' + Number($('Validate Invoice').item.json.total_amount).toLocaleString('id-ID') + ' (' + 'Rp ' + Number($('Validate Invoice').item.json.total_idr).toLocaleString('id-ID') + ')\\nDue: ' + ($('Validate Invoice').item.json.due_date ?? 'not stated') + '\\nPay to: ' + ($('Validate Invoice').item.json.bank_account ?? 'not stated') + ($('Validate Invoice').item.json.warnings ? '\\nWarnings: ' + $('Validate Invoice').item.json.warnings : '') + '\\nFile: ' + $('Validate Invoice').item.json.file_name }}",
+        "chatId": "={{ $('Settings').first().json.finance_chat_id }}",
+        "message": "={{ 'Approve supplier invoice for payment?\\n\\nVendor: ' + $('Validate Invoice').item.json.vendor_name + '\\nInvoice: ' + $('Validate Invoice').item.json.invoice_number + '\\nAmount: ' + $('Validate Invoice').item.json.total_display + ($('Validate Invoice').item.json.currency !== $('Validate Invoice').item.json.base_currency ? ' (about ' + $('Validate Invoice').item.json.total_base_display + ')' : '') + '\\nDue: ' + ($('Validate Invoice').item.json.due_date ?? 'not stated') + '\\nPay to: ' + ($('Validate Invoice').item.json.bank_account ?? 'not stated') + ($('Validate Invoice').item.json.warnings ? '\\nWarnings: ' + $('Validate Invoice').item.json.warnings : '') + '\\nFile: ' + $('Validate Invoice').item.json.file_name }}",
         "approvalOptions": {
           "values": {
             "approvalType": "double",
@@ -456,7 +487,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2680,
+        2900,
         -420
       ],
       "credentials": {
@@ -476,7 +507,7 @@
           },
           "conditions": [
             {
-              "id": "45b82484-df35-4c0f-a197-ed5cfc7e27ef",
+              "id": "2703bc04-fa8c-4992-a49d-151411fb0098",
               "leftValue": "={{ $json.data?.approved }}",
               "rightValue": "",
               "operator": {
@@ -496,7 +527,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2900,
+        3120,
         -420
       ]
     },
@@ -505,19 +536,19 @@
         "assignments": {
           "assignments": [
             {
-              "id": "6b8677e0-5564-42a4-a69b-bceb6bcd885a",
+              "id": "4086d690-3a48-489a-a0ff-59ece16af2cd",
               "name": "invoice_id",
               "value": "={{ $('Register Invoice').item.json.id }}",
               "type": "number"
             },
             {
-              "id": "998d6935-1e12-44a2-aa3d-8703879e8f11",
+              "id": "85fafe9b-ec3f-4334-a137-1b89aa6d48d8",
               "name": "status",
               "value": "approved_for_payment",
               "type": "string"
             },
             {
-              "id": "f143dc6b-8b22-49a7-a107-ec8c6c398897",
+              "id": "18543430-cae2-41c0-a0c1-3983cc666c55",
               "name": "decided_by",
               "value": "={{ 'telegram: ' + ($json.data?.responder?.name ?? $json.data?.responder?.id ?? 'unknown approver') }}",
               "type": "string"
@@ -531,7 +562,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        3120,
+        3340,
         -500
       ]
     },
@@ -540,19 +571,19 @@
         "assignments": {
           "assignments": [
             {
-              "id": "7adfc4dc-1d9c-418a-aa14-6572346917a3",
+              "id": "500897df-5e5e-4968-a0ff-7752f2026d4e",
               "name": "invoice_id",
               "value": "={{ $('Register Invoice').item.json.id }}",
               "type": "number"
             },
             {
-              "id": "a78d33b8-c9cb-4835-afd1-ef16ae50bee4",
+              "id": "ebf3ef5d-5a1e-496d-a362-7e5557f9963e",
               "name": "status",
               "value": "rejected",
               "type": "string"
             },
             {
-              "id": "813a033b-fae3-4b5d-a22f-c22ea39da8e2",
+              "id": "ac7fdaf1-007d-40f2-a57a-01a3249c0000",
               "name": "decided_by",
               "value": "={{ 'telegram: ' + ($json.data?.responder?.name ?? $json.data?.responder?.id ?? 'no answer within 72 h') }}",
               "type": "string"
@@ -566,7 +597,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        3120,
+        3340,
         -340
       ]
     },
@@ -575,19 +606,19 @@
         "assignments": {
           "assignments": [
             {
-              "id": "0402a97d-584d-4162-a55f-1b7f0c73fbaa",
+              "id": "734a8b5f-e377-4cc6-a3db-403a929f85fa",
               "name": "invoice_id",
               "value": "={{ $('Register Invoice').item.json.id }}",
               "type": "number"
             },
             {
-              "id": "38128b4a-eebb-4579-a1ad-46a6149af2f6",
+              "id": "ee6ea1fc-90d6-44fd-a80b-f8f729a0b3f9",
               "name": "status",
               "value": "approved_for_payment",
               "type": "string"
             },
             {
-              "id": "7aec9461-08ab-4472-a9be-851b251de9af",
+              "id": "c8b2747b-42fd-41c2-acbd-36d0d9fe12fa",
               "name": "decided_by",
               "value": "auto (below threshold)",
               "type": "string"
@@ -601,7 +632,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        3120,
+        3340,
         -180
       ]
     },
@@ -618,7 +649,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        3340,
+        3560,
         -340
       ],
       "credentials": {
@@ -635,7 +666,7 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "={{ $('Config').first().json.sheet_id }}",
+          "value": "={{ $('Settings').first().json.sheet_id }}",
           "mode": "id"
         },
         "sheetName": {
@@ -650,16 +681,17 @@
             "status": "={{ $json.status }}",
             "decided_by": "={{ $json.decided_by }}",
             "vendor_name": "={{ $('Validate Invoice').item.json.vendor_name }}",
-            "vendor_npwp": "={{ $('Validate Invoice').item.json.vendor_npwp }}",
+            "vendor_tax_id": "={{ $('Validate Invoice').item.json.vendor_tax_id }}",
             "invoice_number": "={{ $('Validate Invoice').item.json.invoice_number }}",
-            "faktur_pajak_number": "={{ $('Validate Invoice').item.json.faktur_pajak_number }}",
+            "tax_invoice_number": "={{ $('Validate Invoice').item.json.tax_invoice_number }}",
             "invoice_date": "={{ $('Validate Invoice').item.json.invoice_date }}",
             "due_date": "={{ $('Validate Invoice').item.json.due_date }}",
             "currency": "={{ $('Validate Invoice').item.json.currency }}",
             "subtotal": "={{ $('Validate Invoice').item.json.subtotal }}",
             "tax_amount": "={{ $('Validate Invoice').item.json.tax_amount }}",
             "total_amount": "={{ $('Validate Invoice').item.json.total_amount }}",
-            "total_idr": "={{ $('Validate Invoice').item.json.total_idr }}",
+            "total_base": "={{ $('Validate Invoice').item.json.total_base }}",
+            "base_currency": "={{ $('Validate Invoice').item.json.base_currency }}",
             "bank_account": "={{ $('Validate Invoice').item.json.bank_account }}",
             "warnings": "={{ $('Validate Invoice').item.json.warnings }}",
             "file_name": "={{ $('Validate Invoice').item.json.file_name }}",
@@ -704,8 +736,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "vendor_npwp",
-              "displayName": "vendor_npwp",
+              "id": "vendor_tax_id",
+              "displayName": "vendor_tax_id",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -722,8 +754,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "faktur_pajak_number",
-              "displayName": "faktur_pajak_number",
+              "id": "tax_invoice_number",
+              "displayName": "tax_invoice_number",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -785,8 +817,17 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "total_idr",
-              "displayName": "total_idr",
+              "id": "total_base",
+              "displayName": "total_base",
+              "required": false,
+              "defaultMatch": false,
+              "display": true,
+              "type": "string",
+              "canBeUsedToMatch": true
+            },
+            {
+              "id": "base_currency",
+              "displayName": "base_currency",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -838,7 +879,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        3560,
+        3780,
         -340
       ],
       "credentials": {
@@ -863,7 +904,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1100,
+        1320,
         240
       ]
     },
@@ -872,49 +913,49 @@
         "assignments": {
           "assignments": [
             {
-              "id": "9fd2910e-10d3-4d5b-ab86-8cf04336c997",
+              "id": "c2f52402-f4bd-4814-a624-5439f756fafc",
               "name": "stage",
               "value": "validation",
               "type": "string"
             },
             {
-              "id": "9f99927a-16c9-4041-ace8-32fe24b8dd07",
+              "id": "ec05f259-db3b-46b2-a8dc-b7c8446ef729",
               "name": "reason",
               "value": "={{ $json.issues }}",
               "type": "string"
             },
             {
-              "id": "1ebaf78d-2dff-410a-a080-589d0eb66183",
+              "id": "0ea5a1c7-88c2-4035-ab1c-4895bc0a7d35",
               "name": "vendor_name",
               "value": "={{ $json.vendor_name }}",
               "type": "string"
             },
             {
-              "id": "773faf6c-dfc6-4b53-ae5c-0ad315f82a59",
+              "id": "89235f2b-2f68-4060-a187-12787018ce8b",
               "name": "invoice_number",
               "value": "={{ $json.invoice_number }}",
               "type": "string"
             },
             {
-              "id": "f887b4f3-de57-4106-af73-54ccfd4826da",
+              "id": "f2ba88a1-7125-4ed0-a185-8d25053c85fe",
               "name": "total_amount",
               "value": "={{ $json.total_amount }}",
               "type": "string"
             },
             {
-              "id": "1c3db981-694f-4cb0-af0c-24abb6ca14b8",
+              "id": "aae2262f-2d2f-4069-ab33-666a73a1ca2b",
               "name": "currency",
               "value": "={{ $json.currency }}",
               "type": "string"
             },
             {
-              "id": "cc2acbf8-9f95-4343-a0c1-aaa4e6a2f570",
+              "id": "a5f6a5b3-4f91-4289-afe7-7a2e0654552c",
               "name": "file_name",
               "value": "={{ $json.file_name }}",
               "type": "string"
             },
             {
-              "id": "405a91cd-dbb3-43dc-a9fb-0a2faf0152f3",
+              "id": "37575c65-b97a-4b14-af93-75d0e05ec0bd",
               "name": "email_from",
               "value": "={{ $json.email_from }}",
               "type": "string"
@@ -928,7 +969,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1780,
+        2000,
         80
       ]
     },
@@ -937,49 +978,49 @@
         "assignments": {
           "assignments": [
             {
-              "id": "0f2da381-b34b-45d0-a030-1f67908ce296",
+              "id": "f1cb12c2-1d79-4fae-a995-58eefccab99a",
               "name": "stage",
               "value": "extraction",
               "type": "string"
             },
             {
-              "id": "92022819-744e-404d-a28f-646c34d912f8",
+              "id": "0b2caeae-7f40-44ac-a6ed-69b2fc3db6a1",
               "name": "reason",
               "value": "={{ String($json.error?.message ?? $json.error ?? 'unknown error').slice(0, 300) }}",
               "type": "string"
             },
             {
-              "id": "7515aa81-d888-421b-ace0-a8cd7d4eb4ce",
+              "id": "801ae697-9ee6-45af-af22-742e31e026c6",
               "name": "vendor_name",
               "value": "",
               "type": "string"
             },
             {
-              "id": "294cb367-b137-4915-a996-02317d901164",
+              "id": "340fbaff-bb1e-4959-a4c8-546ab0b9276a",
               "name": "invoice_number",
               "value": "",
               "type": "string"
             },
             {
-              "id": "01e51204-c5d7-4050-acae-1a6eb0d22c9f",
+              "id": "a8971a29-fc1f-4e49-a6b1-0f2d75322017",
               "name": "total_amount",
               "value": "",
               "type": "string"
             },
             {
-              "id": "6517b22f-3536-4785-a6b7-0f68098168a8",
+              "id": "43efa06f-402c-45e2-a2c7-186351a326af",
               "name": "currency",
               "value": "",
               "type": "string"
             },
             {
-              "id": "353ea606-f109-43bd-a2b8-4c2c2c8d3fce",
+              "id": "4c12c984-f642-44cd-a6ba-ca785337d81b",
               "name": "file_name",
               "value": "={{ $('Split PDF Attachments').item.json.file_name }}",
               "type": "string"
             },
             {
-              "id": "5dff74d5-b101-46e8-a695-84c624ea4fc3",
+              "id": "323ae267-c7ef-4677-aecb-d95a9d0d4692",
               "name": "email_from",
               "value": "={{ $('Split PDF Attachments').item.json.from }}",
               "type": "string"
@@ -993,7 +1034,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1340,
+        1560,
         400
       ]
     },
@@ -1002,7 +1043,7 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "={{ $('Config').first().json.sheet_id }}",
+          "value": "={{ $('Settings').first().json.sheet_id }}",
           "mode": "id"
         },
         "sheetName": {
@@ -1023,7 +1064,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2020,
+        2240,
         240
       ],
       "credentials": {
@@ -1038,7 +1079,7 @@
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.finance_chat_id }}",
+        "chatId": "={{ $('Settings').first().json.finance_chat_id }}",
         "text": "={{ 'Invoice needs manual review (' + $json.stage + '): ' + ($json.file_name ?? 'unknown file') + ' from ' + ($json.email_from ?? 'unknown sender') + '\\nReason: ' + $json.reason }}",
         "additionalFields": {
           "appendAttribution": false
@@ -1049,7 +1090,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2240,
+        2460,
         240
       ],
       "credentials": {
@@ -1076,6 +1117,17 @@
       ]
     },
     "Config": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
       "main": [
         [
           {

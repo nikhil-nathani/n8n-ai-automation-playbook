@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## One article in, three channel drafts out, nothing posted without a human\nThe marketing admin submits a blog post or product page URL in an internal n8n form.\n\n1. Fetch the page and extract readable text.\n2. GPT drafts an Instagram caption (Bahasa Indonesia), a LinkedIn post (English) and a WhatsApp broadcast text (Bahasa Indonesia), validated against a JSON schema.\n3. Code checks lengths and flags any price or discount that is not in the source.\n4. **Approval in Telegram** with Approve/Reject buttons. The run pauses until someone decides (24 h limit).\n5. Waits for the chosen slot, posts to LinkedIn and Instagram (Graph API) and logs everything to the content calendar sheet.\n\nThe WhatsApp text is only logged: broadcasting to customers is done by a person from WhatsApp Business. Docs: `docs/02-content-repurposing.md`",
+        "content": "## One article in, three channel drafts out, nothing posted without a human\nThe marketing admin submits a blog post or product page URL in an internal n8n form.\n\n1. Fetch the page and extract readable text.\n2. GPT drafts an Instagram caption and a WhatsApp broadcast text in the customer language from **Config** (Bahasa Indonesia with the default preset) and a LinkedIn post in English, validated against a JSON schema.\n3. Code checks lengths and flags any price or discount that is not in the source.\n4. **Approval in Telegram** with Approve/Reject buttons. The run pauses until someone decides (24 h limit).\n5. Waits for the chosen slot, posts to LinkedIn and Instagram (Graph API) and logs everything to the content calendar sheet.\n\nThe WhatsApp text is only logged: broadcasting to customers is done by a person from WhatsApp Business. Docs: `docs/02-content-repurposing.md`",
         "height": 500,
         "width": 500,
         "color": 5
@@ -88,39 +88,51 @@
         "assignments": {
           "assignments": [
             {
-              "id": "0430e840-df67-45f6-a3c9-3f65a2d53e3e",
+              "id": "1e0843af-118d-4e21-a5f3-d991b0c237d8",
+              "name": "region",
+              "value": "ID",
+              "type": "string"
+            },
+            {
+              "id": "4ee70070-4eae-4151-a632-4ef13c3d2b9f",
+              "name": "customer_language",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "923136ad-366e-45fa-ae9d-674ddf43fa7d",
+              "name": "timezone",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "e251a608-3137-45d4-a76d-c5a80692ac3b",
               "name": "approver_chat_id",
               "value": "REPLACE_WITH_CONTENT_TELEGRAM_CHAT_ID",
               "type": "string"
             },
             {
-              "id": "1d69766d-63d6-478a-ac32-b1131f422c8e",
+              "id": "4e1db06e-75f0-4897-a70f-92c232984f4d",
               "name": "sheet_id",
               "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
               "type": "string"
             },
             {
-              "id": "8c143f8c-054c-4712-a92b-933fd50b4408",
+              "id": "ba98c8ea-ce39-424b-a411-f3ce85aeb7c4",
               "name": "linkedin_person_id",
               "value": "REPLACE_WITH_LINKEDIN_PERSON_ID",
               "type": "string"
             },
             {
-              "id": "758dedd3-3b08-4fe4-a79b-8c82623c315e",
+              "id": "eddfdd63-e5ee-4f5b-a778-205bbf8ea957",
               "name": "ig_user_id",
               "value": "REPLACE_WITH_INSTAGRAM_BUSINESS_ACCOUNT_ID",
               "type": "string"
             },
             {
-              "id": "946113e1-7ad2-4aec-a29c-63c125e72776",
+              "id": "83180308-fd63-4c11-a8a1-f62f05e73325",
               "name": "graph_api_version",
               "value": "v21.0",
-              "type": "string"
-            },
-            {
-              "id": "5c400db6-45f7-4ebc-ae3f-216bd6824520",
-              "name": "timezone",
-              "value": "Asia/Jakarta",
               "type": "string"
             }
           ]
@@ -139,9 +151,22 @@
     },
     {
       "parameters": {
+        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+      },
+      "id": "bdc300b5-674e-434c-a887-7e568bd93cff",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "content": "### 1. Fetch and extract\nPlain HTTP GET plus CSS selectors (`article`, `main`, then `body` as fallback). JavaScript-rendered pages return almost nothing, so *Prepare Source* fails with an explanation instead of sending a near-empty prompt.",
         "height": 480,
-        "width": 700,
+        "width": 920,
         "color": 7
       },
       "id": "de8f5fc9-ab8c-4ecf-acdb-43f5e982fe2d",
@@ -170,7 +195,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        460,
+        680,
         0
       ],
       "retryOnFail": true,
@@ -213,7 +238,7 @@
       "type": "n8n-nodes-base.html",
       "typeVersion": 1.2,
       "position": [
-        680,
+        900,
         0
       ]
     },
@@ -226,7 +251,7 @@
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        900,
+        1120,
         0
       ],
       "onError": "continueErrorOutput"
@@ -243,19 +268,19 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1120,
+        1340,
         -260
       ]
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "=Brand voice notes: {{ $('Config').first().json['Brand voice notes'] || 'none' }}\n\nSource title: {{ $json.title }}\n\nSource text:\n{{ $json.source_text }}",
+        "text": "=Brand voice notes: {{ $('Settings').first().json['Brand voice notes'] || 'none' }}\n\nSource title: {{ $json.title }}\n\nSource text:\n{{ $json.source_text }}",
         "hasOutputParser": true,
         "messages": {
           "messageValues": [
             {
-              "message": "You write social posts for a small Indonesian company. You receive the text of one article or product page and produce three drafts:\n\n1. instagram_caption_id: Bahasa Indonesia, casual but not slang-heavy, max 1,800 characters, a hook in the first line, ends with a call to action. No hashtags inside the caption.\n2. linkedin_post_en: English, for business owners and operations managers, max 1,300 characters, concrete takeaways, no clickbait, no emoji.\n3. whatsapp_broadcast_id: Bahasa Indonesia, max 600 characters, plain text, for the company's customer broadcast list. Friendly, one clear link placeholder [LINK].\n\nAlso return up to 8 hashtags (mix of Indonesian and English, no spaces) and a one-line image idea for the designer.\nUse only facts from the source. Do not invent prices, discounts or dates. Follow the brand voice notes."
+              "message": "=You write social posts for a small business in {{ $('Settings').first().json.region_name }}. You receive the text of one article or product page and produce three drafts:\n\n1. instagram_caption: in {{ $('Settings').first().json.customer_language }}, casual but not slang-heavy, max 1,800 characters, a hook in the first line, ends with a call to action. No hashtags inside the caption.\n2. linkedin_post: in English, for business owners and operations managers, max 1,300 characters, concrete takeaways, no clickbait, no emoji.\n3. whatsapp_broadcast: in {{ $('Settings').first().json.customer_language }}, max 600 characters, plain text, for the company's customer broadcast list. Friendly, one clear link placeholder [LINK].\n\nAlso return up to 8 hashtags (no spaces) and a one-line image idea for the designer.\nUse only facts from the source. Do not invent prices, discounts or dates. Follow the brand voice notes."
             }
           ]
         }
@@ -265,7 +290,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
       "position": [
-        1180,
+        1400,
         0
       ],
       "retryOnFail": true,
@@ -290,7 +315,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
       "position": [
-        1160,
+        1380,
         220
       ],
       "credentials": {
@@ -302,27 +327,27 @@
     {
       "parameters": {
         "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"instagram_caption_id\": {\n      \"type\": \"string\",\n      \"maxLength\": 2000\n    },\n    \"linkedin_post_en\": {\n      \"type\": \"string\",\n      \"maxLength\": 1500\n    },\n    \"whatsapp_broadcast_id\": {\n      \"type\": \"string\",\n      \"maxLength\": 700\n    },\n    \"hashtags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 8\n    },\n    \"image_idea\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"instagram_caption_id\",\n    \"linkedin_post_en\",\n    \"whatsapp_broadcast_id\",\n    \"hashtags\",\n    \"image_idea\"\n  ],\n  \"additionalProperties\": false\n}"
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"instagram_caption\": {\n      \"type\": \"string\",\n      \"maxLength\": 2000\n    },\n    \"linkedin_post\": {\n      \"type\": \"string\",\n      \"maxLength\": 1500\n    },\n    \"whatsapp_broadcast\": {\n      \"type\": \"string\",\n      \"maxLength\": 700\n    },\n    \"hashtags\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 8\n    },\n    \"image_idea\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"instagram_caption\",\n    \"linkedin_post\",\n    \"whatsapp_broadcast\",\n    \"hashtags\",\n    \"image_idea\"\n  ],\n  \"additionalProperties\": false\n}"
       },
       "id": "742a97b5-a050-4914-a338-9d83782ede7b",
       "name": "Draft Schema",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.2,
       "position": [
-        1360,
+        1580,
         220
       ]
     },
     {
       "parameters": {
-        "jsCode": "const d = $input.first().json.output;\nconst tags = (d.hashtags ?? []).map((t) => '#' + String(t).replace(/^#/, '').replace(/\\s+/g, ''));\nconst issues = [];\nif (d.instagram_caption_id.length > 2200) issues.push('Instagram caption over 2,200 characters');\nif (d.linkedin_post_en.length > 3000) issues.push('LinkedIn post over 3,000 characters');\nif (/\\d{1,3}\\s?%|rp\\s?\\d/i.test(d.instagram_caption_id + d.whatsapp_broadcast_id) && !/\\d{1,3}\\s?%|rp\\s?\\d/i.test($('Prepare Source').first().json.source_text)) {\n  issues.push('Draft mentions a price or discount that is not in the source');\n}\nconst preview = [\n  'Drafts for: ' + $('Prepare Source').first().json.title,\n  issues.length ? 'CHECK: ' + issues.join('; ') : '',\n  '--- Instagram (ID) ---', d.instagram_caption_id.slice(0, 900), tags.join(' '),\n  '--- LinkedIn (EN) ---', d.linkedin_post_en.slice(0, 900),\n  '--- WhatsApp broadcast (ID) ---', d.whatsapp_broadcast_id,\n  '--- Image idea ---', d.image_idea,\n].filter(Boolean).join('\\n\\n');\nreturn [{ json: { ...d, hashtags: tags, instagram_full: d.instagram_caption_id + '\\n\\n' + tags.join(' '), issues, preview: preview.slice(0, 3900) } }];"
+        "jsCode": "const d = $input.first().json.output;\nconst language = $('Settings').first().json.customer_language;\nconst tags = (d.hashtags ?? []).map((t) => '#' + String(t).replace(/^#/, '').replace(/\\s+/g, ''));\nconst issues = [];\nif (d.instagram_caption.length > 2200) issues.push('Instagram caption over 2,200 characters');\nif (d.linkedin_post.length > 3000) issues.push('LinkedIn post over 3,000 characters');\n// Prices and discounts the model added on its own are the most common error in promo copy.\nconst money = /\\d{1,3}\\s?%|(rp\\.?|s\\$|a\\$|us\\$|\\$|€|£|\\b(idr|sgd|aud|aed|usd|eur|gbp|dhs?)\\b)\\s?\\d/i;\nif (money.test(d.instagram_caption + d.whatsapp_broadcast + d.linkedin_post) && !money.test($('Prepare Source').first().json.source_text)) {\n  issues.push('Draft mentions a price or discount that is not in the source');\n}\nconst preview = [\n  'Drafts for: ' + $('Prepare Source').first().json.title,\n  issues.length ? 'CHECK: ' + issues.join('; ') : '',\n  '--- Instagram (' + language + ') ---', d.instagram_caption.slice(0, 900), tags.join(' '),\n  '--- LinkedIn (English) ---', d.linkedin_post.slice(0, 900),\n  '--- WhatsApp broadcast (' + language + ') ---', d.whatsapp_broadcast,\n  '--- Image idea ---', d.image_idea,\n].filter(Boolean).join('\\n\\n');\nreturn [{ json: { ...d, hashtags: tags, instagram_full: d.instagram_caption + '\\n\\n' + tags.join(' '), issues, preview: preview.slice(0, 3900) } }];"
       },
       "id": "6daeeaed-40c3-439d-a43a-09561d0a289b",
       "name": "Check Drafts",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        1420,
+        1640,
         0
       ]
     },
@@ -338,14 +363,14 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1620,
+        1840,
         -260
       ]
     },
     {
       "parameters": {
         "operation": "sendAndWait",
-        "chatId": "={{ $('Config').first().json.approver_chat_id }}",
+        "chatId": "={{ $('Settings').first().json.approver_chat_id }}",
         "message": "={{ $json.preview }}",
         "approvalOptions": {
           "values": {
@@ -369,7 +394,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1680,
+        1900,
         0
       ],
       "credentials": {
@@ -389,7 +414,7 @@
           },
           "conditions": [
             {
-              "id": "61e1c533-d17c-4fec-aa85-4dde8f00aa19",
+              "id": "af60a19d-bcfc-473b-a051-baf0cb10ba51",
               "leftValue": "={{ $json.data?.approved }}",
               "rightValue": "",
               "operator": {
@@ -409,7 +434,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        1900,
+        2120,
         0
       ]
     },
@@ -425,20 +450,20 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2120,
+        2340,
         -460
       ]
     },
     {
       "parameters": {
-        "jsCode": "const choice = String($('Config').first().json['Publish slot'] ?? '');\nconst tz = $('Config').first().json.timezone;\nlet at = DateTime.now().setZone(tz);\nif (!choice.startsWith('Right after approval')) {\n  const hour = choice.startsWith('Next weekday 19:00') ? 19 : 9;\n  at = at.set({ hour, minute: 0, second: 0, millisecond: 0 });\n  if (at <= DateTime.now().setZone(tz)) at = at.plus({ days: 1 });\n  while (at.weekday > 5) at = at.plus({ days: 1 });\n}\nreturn [{ json: { publish_at: at.toISO() } }];"
+        "jsCode": "const choice = String($('Settings').first().json['Publish slot'] ?? '');\nconst tz = $('Settings').first().json.timezone;\nlet at = DateTime.now().setZone(tz);\nif (!choice.startsWith('Right after approval')) {\n  const hour = choice.startsWith('Next weekday 19:00') ? 19 : 9;\n  at = at.set({ hour, minute: 0, second: 0, millisecond: 0 });\n  if (at <= DateTime.now().setZone(tz)) at = at.plus({ days: 1 });\n  while (at.weekday > 5) at = at.plus({ days: 1 });\n}\nreturn [{ json: { publish_at: at.toISO() } }];"
       },
       "id": "9b13791b-d0c9-42dc-afbf-d4b555993292",
       "name": "Compute Publish Time",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        2160,
+        2380,
         -180
       ]
     },
@@ -452,15 +477,15 @@
       "type": "n8n-nodes-base.wait",
       "typeVersion": 1.1,
       "position": [
-        2380,
+        2600,
         -180
       ]
     },
     {
       "parameters": {
         "postAs": "person",
-        "person": "={{ $('Config').first().json.linkedin_person_id }}",
-        "text": "={{ $('Check Drafts').first().json.linkedin_post_en }}",
+        "person": "={{ $('Settings').first().json.linkedin_person_id }}",
+        "text": "={{ $('Check Drafts').first().json.linkedin_post }}",
         "shareMediaCategory": "NONE",
         "additionalFields": {}
       },
@@ -469,7 +494,7 @@
       "type": "n8n-nodes-base.linkedIn",
       "typeVersion": 1,
       "position": [
-        2600,
+        2820,
         -180
       ],
       "credentials": {
@@ -490,8 +515,8 @@
           },
           "conditions": [
             {
-              "id": "75c3a626-6399-453b-afef-ce71778a05e6",
-              "leftValue": "={{ $('Config').first().json['Image URL'] }}",
+              "id": "fb9aeb06-6fc1-4c60-a45f-58235b00f7ff",
+              "leftValue": "={{ $('Settings').first().json['Image URL'] }}",
               "rightValue": "",
               "operator": {
                 "type": "string",
@@ -510,14 +535,14 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        2820,
+        3040,
         -180
       ]
     },
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://graph.facebook.com/{{ $('Config').first().json.graph_api_version }}/{{ $('Config').first().json.ig_user_id }}/media",
+        "url": "=https://graph.facebook.com/{{ $('Settings').first().json.graph_api_version }}/{{ $('Settings').first().json.ig_user_id }}/media",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
         "sendQuery": true,
@@ -525,7 +550,7 @@
           "parameters": [
             {
               "name": "image_url",
-              "value": "={{ $('Config').first().json['Image URL'] }}"
+              "value": "={{ $('Settings').first().json['Image URL'] }}"
             },
             {
               "name": "caption",
@@ -540,7 +565,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3040,
+        3260,
         -300
       ],
       "credentials": {
@@ -556,7 +581,7 @@
     {
       "parameters": {
         "method": "POST",
-        "url": "=https://graph.facebook.com/{{ $('Config').first().json.graph_api_version }}/{{ $('Config').first().json.ig_user_id }}/media_publish",
+        "url": "=https://graph.facebook.com/{{ $('Settings').first().json.graph_api_version }}/{{ $('Settings').first().json.ig_user_id }}/media_publish",
         "authentication": "genericCredentialType",
         "genericAuthType": "httpQueryAuth",
         "sendQuery": true,
@@ -575,7 +600,7 @@
       "type": "n8n-nodes-base.httpRequest",
       "typeVersion": 4.2,
       "position": [
-        3260,
+        3480,
         -300
       ],
       "credentials": {
@@ -590,7 +615,7 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "={{ $('Config').first().json.sheet_id }}",
+          "value": "={{ $('Settings').first().json.sheet_id }}",
           "mode": "id"
         },
         "sheetName": {
@@ -603,11 +628,11 @@
           "value": {
             "logged_at": "={{ $now.toISO() }}",
             "status": "published",
-            "source_url": "={{ $('Config').first().json['Article URL'] }}",
+            "source_url": "={{ $('Settings').first().json['Article URL'] }}",
             "title": "={{ $('Prepare Source').first().json.title }}",
-            "instagram_caption_id": "={{ $('Check Drafts').first().json.instagram_full }}",
-            "linkedin_post_en": "={{ $('Check Drafts').first().json.linkedin_post_en }}",
-            "whatsapp_broadcast_id": "={{ $('Check Drafts').first().json.whatsapp_broadcast_id }}",
+            "instagram_caption": "={{ $('Check Drafts').first().json.instagram_full }}",
+            "linkedin_post": "={{ $('Check Drafts').first().json.linkedin_post }}",
+            "whatsapp_broadcast": "={{ $('Check Drafts').first().json.whatsapp_broadcast }}",
             "image_idea": "={{ $('Check Drafts').first().json.image_idea }}",
             "linkedin_result": "={{ $('Post to LinkedIn').first().json.urn ?? $('Post to LinkedIn').first().json.error ?? 'unknown' }}",
             "instagram_result": "={{ $('IG: Publish').isExecuted ? ($('IG: Publish').first().json.id ?? $('IG: Publish').first().json.error?.message ?? 'failed') : 'manual: no image URL' }}"
@@ -651,8 +676,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "instagram_caption_id",
-              "displayName": "instagram_caption_id",
+              "id": "instagram_caption",
+              "displayName": "instagram_caption",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -660,8 +685,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "linkedin_post_en",
-              "displayName": "linkedin_post_en",
+              "id": "linkedin_post",
+              "displayName": "linkedin_post",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -669,8 +694,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "whatsapp_broadcast_id",
-              "displayName": "whatsapp_broadcast_id",
+              "id": "whatsapp_broadcast",
+              "displayName": "whatsapp_broadcast",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -713,7 +738,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        3480,
+        3700,
         -180
       ],
       "credentials": {
@@ -730,7 +755,7 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "={{ $('Config').first().json.sheet_id }}",
+          "value": "={{ $('Settings').first().json.sheet_id }}",
           "mode": "id"
         },
         "sheetName": {
@@ -743,11 +768,11 @@
           "value": {
             "logged_at": "={{ $now.toISO() }}",
             "status": "rejected",
-            "source_url": "={{ $('Config').first().json['Article URL'] }}",
+            "source_url": "={{ $('Settings').first().json['Article URL'] }}",
             "title": "={{ $('Prepare Source').first().json.title }}",
-            "instagram_caption_id": "={{ $('Check Drafts').first().json.instagram_full }}",
-            "linkedin_post_en": "={{ $('Check Drafts').first().json.linkedin_post_en }}",
-            "whatsapp_broadcast_id": "={{ $('Check Drafts').first().json.whatsapp_broadcast_id }}",
+            "instagram_caption": "={{ $('Check Drafts').first().json.instagram_full }}",
+            "linkedin_post": "={{ $('Check Drafts').first().json.linkedin_post }}",
+            "whatsapp_broadcast": "={{ $('Check Drafts').first().json.whatsapp_broadcast }}",
             "image_idea": "={{ $('Check Drafts').first().json.image_idea }}",
             "linkedin_result": "",
             "instagram_result": ""
@@ -791,8 +816,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "instagram_caption_id",
-              "displayName": "instagram_caption_id",
+              "id": "instagram_caption",
+              "displayName": "instagram_caption",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -800,8 +825,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "linkedin_post_en",
-              "displayName": "linkedin_post_en",
+              "id": "linkedin_post",
+              "displayName": "linkedin_post",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -809,8 +834,8 @@
               "canBeUsedToMatch": true
             },
             {
-              "id": "whatsapp_broadcast_id",
-              "displayName": "whatsapp_broadcast_id",
+              "id": "whatsapp_broadcast",
+              "displayName": "whatsapp_broadcast",
               "required": false,
               "defaultMatch": false,
               "display": true,
@@ -853,7 +878,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        2160,
+        2380,
         160
       ],
       "credentials": {
@@ -877,14 +902,14 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        880,
+        1100,
         260
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.approver_chat_id }}",
-        "text": "={{ 'Could not draft posts for ' + $('Config').first().json['Article URL'] + '\\nReason: ' + ($json.error?.message ?? $json.error ?? 'unknown') }}",
+        "chatId": "={{ $('Settings').first().json.approver_chat_id }}",
+        "text": "={{ 'Could not draft posts for ' + $('Settings').first().json['Article URL'] + '\\nReason: ' + ($json.error?.message ?? $json.error ?? 'unknown') }}",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -894,7 +919,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        1180,
+        1400,
         400
       ],
       "credentials": {
@@ -921,6 +946,17 @@
       ]
     },
     "Config": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
       "main": [
         [
           {

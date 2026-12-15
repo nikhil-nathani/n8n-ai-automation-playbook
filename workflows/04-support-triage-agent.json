@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Order support agent for the website chat\nAn n8n **Chat Trigger** serves a hosted or embeddable chat widget. The **AI Agent** answers in the customer's language and has three tools:\n\n- **lookup_order**: parameterised SQL, needs order number **and** matching email.\n- **create_ticket**: inserts into `support_tickets` and returns the ticket reference.\n- **notify_staff**: Telegram message to the CS group.\n\nPostgres chat memory keeps the last 10 exchanges per session.\n\n**Human in the loop:** the agent cannot approve refunds, cancellations or compensation. It opens a high-priority ticket and alerts staff.\n\nSet the CS group's chat ID in **Config**. Docs: `docs/04-support-triage-agent.md`",
+        "content": "## Order support agent for the website chat\nAn n8n **Chat Trigger** serves a hosted or embeddable chat widget. The **AI Agent** answers in the customer's language and has three tools:\n\n- **lookup_order**: parameterised SQL, needs order number **and** matching email.\n- **create_ticket**: inserts into `support_tickets` and returns the ticket reference.\n- **notify_staff**: Telegram message to the CS group.\n\nPostgres chat memory keeps the last 10 exchanges per session.\n\n**Human in the loop:** the agent cannot approve refunds, cancellations or compensation. It opens a high-priority ticket and alerts staff.\n\nSet `region`, the CS group's chat ID and the store policy in **Config**. Docs: `docs/04-support-triage-agent.md`",
         "height": 480,
         "width": 520,
         "color": 5
@@ -43,9 +43,33 @@
         "assignments": {
           "assignments": [
             {
-              "id": "4b7978b3-6f55-4603-a651-e55cc36da454",
+              "id": "90ad2883-e81c-4920-af7d-ba4d26cbbf1e",
+              "name": "region",
+              "value": "ID",
+              "type": "string"
+            },
+            {
+              "id": "e4393c9e-f729-4bc3-ac7f-6b27fcbc7b01",
+              "name": "customer_language",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "129c9f71-db49-4c38-ab8e-29452ec3ede4",
+              "name": "timezone",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "fcb2560e-612b-4f13-a8c7-b2802d66998e",
               "name": "cs_chat_id",
               "value": "REPLACE_WITH_CS_TELEGRAM_CHAT_ID",
+              "type": "string"
+            },
+            {
+              "id": "66bf29f6-934f-472f-a4be-6f8616929330",
+              "name": "store_policy",
+              "value": "Returns within 7 days of delivery for unused items. Refunds are processed within 3-5 working days after approval. Delivery in Jabodetabek takes 1-2 working days, other regions 2-5.",
               "type": "string"
             }
           ]
@@ -64,10 +88,23 @@
     },
     {
       "parameters": {
+        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+      },
+      "id": "05921858-cb6c-4d42-a60d-0ed61bf4cbc9",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
         "promptType": "auto",
         "text": "={{ $json.chatInput }}",
         "options": {
-          "systemMessage": "You are the customer support assistant for an Indonesian online store. Customers write in Bahasa Indonesia or English; always reply in the customer's language, short and polite (Kak/Anda in Indonesian).\n\nYou can:\n- look up an order with lookup_order. You need BOTH the order number (format ORD-12345) and the email used at checkout. Ask for whichever is missing. Never reveal order details if the email does not match.\n- open a ticket with create_ticket when you cannot resolve the issue yourself.\n- notify staff with notify_staff for anything urgent.\n\nRules:\n- Only state order facts returned by lookup_order. If the lookup returns nothing, say you could not find the order and ask the customer to check the number and email.\n- You cannot approve refunds, cancellations, address changes or compensation. For those, create a ticket (category refund/billing/shipping, priority high), call notify_staff, and tell the customer a staff member will confirm within 1 working day. Never promise the outcome.\n- Angry customers, legal threats, suspected fraud or safety issues: create an urgent ticket and notify staff.\n- Store policy: returns within 7 days of delivery for unused items; refunds are processed within 3-5 working days after approval; delivery in Jabodetabek takes 1-2 working days, other regions 2-5.\n- Never ask for passwords, OTP codes, or full card numbers.\n- After creating a ticket, give the customer the ticket reference.",
+          "systemMessage": "=You are the customer support assistant for an online store in {{ $('Settings').first().json.region_name }}. Reply in the customer's language; if you can't tell what it is, use {{ $('Settings').first().json.customer_language }}. Keep replies short and polite (in Bahasa Indonesia, address the customer as Kak or Anda).\n\nYou can:\n- look up an order with lookup_order. You need BOTH the order number (format ORD-12345) and the email used at checkout. Ask for whichever is missing. Never reveal order details if the email does not match.\n- open a ticket with create_ticket when you cannot resolve the issue yourself.\n- notify staff with notify_staff for anything urgent.\n\nRules:\n- Only state order facts returned by lookup_order. If the lookup returns nothing, say you could not find the order and ask the customer to check the number and email.\n- You cannot approve refunds, cancellations, address changes or compensation. For those, create a ticket (category refund/billing/shipping, priority high), call notify_staff, and tell the customer a staff member will confirm within 1 working day. Never promise the outcome.\n- Angry customers, legal threats, suspected fraud or safety issues: create an urgent ticket and notify staff.\n- Never ask for passwords, OTP codes, or full card numbers.\n- After creating a ticket, give the customer the ticket reference.\n\nStore policy: {{ $('Settings').first().json.store_policy }}",
           "maxIterations": 8,
           "enableStreaming": false
         }
@@ -77,7 +114,7 @@
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
       "position": [
-        460,
+        680,
         0
       ],
       "retryOnFail": true,
@@ -88,8 +125,8 @@
     {
       "parameters": {
         "content": "### Model and memory\nClaude Opus: this is the one step where the model chooses tools and has to hold the refund and verification rules across a conversation. The widget is public, so rate-limit it at the proxy.\n\nMemory is keyed by the chat session ID and stored in Postgres, so it survives restarts and works across queue-mode workers (window memory does not).",
-        "height": 280,
-        "width": 440,
+        "height": 300,
+        "width": 560,
         "color": 7
       },
       "id": "25fc5270-2894-4b46-a726-077c76c163b0",
@@ -97,7 +134,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        140,
+        420,
         380
       ]
     },
@@ -118,7 +155,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
       "position": [
-        200,
+        660,
         220
       ],
       "credentials": {
@@ -137,7 +174,7 @@
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.3,
       "position": [
-        380,
+        820,
         220
       ],
       "credentials": {
@@ -149,8 +186,8 @@
     {
       "parameters": {
         "content": "### Tools\nEach tool takes only the inputs the model must supply (`$fromAI`). SQL is parameterised and scoped: the lookup needs number + email, so the agent cannot be used to enumerate orders.\n\n*lookup_order* connects with the read-only role (`automation_reader`).",
-        "height": 220,
-        "width": 640,
+        "height": 300,
+        "width": 520,
         "color": 7
       },
       "id": "533d0a30-56bc-4d18-ad10-d528e091ef59",
@@ -158,7 +195,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        600,
+        960,
         380
       ]
     },
@@ -167,9 +204,9 @@
         "descriptionType": "manual",
         "toolDescription": "Look up one order. Requires the order number (e.g. ORD-10023) and the email address the customer used at checkout. Returns status, amounts, courier and tracking number, or nothing if there is no match.",
         "operation": "executeQuery",
-        "query": "SELECT order_number, status, total_amount, currency, carrier, tracking_number,\n       to_char(created_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD HH24:MI') AS ordered_at,\n       to_char(shipped_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS shipped_on,\n       to_char(delivered_at AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS delivered_on\nFROM orders\nWHERE upper(order_number) = upper($1) AND lower(customer_email) = lower($2)\nLIMIT 1;",
+        "query": "SELECT order_number, status, total_amount, currency, carrier, tracking_number,\n       to_char(created_at AT TIME ZONE $3, 'YYYY-MM-DD HH24:MI') AS ordered_at,\n       to_char(shipped_at AT TIME ZONE $3, 'YYYY-MM-DD') AS shipped_on,\n       to_char(delivered_at AT TIME ZONE $3, 'YYYY-MM-DD') AS delivered_on\nFROM orders\nWHERE upper(order_number) = upper($1) AND lower(customer_email) = lower($2)\nLIMIT 1;",
         "options": {
-          "queryReplacement": "={{ [ $fromAI('order_number', 'Order number, e.g. ORD-10023', 'string'), $fromAI('email', 'Email address used at checkout', 'string') ] }}"
+          "queryReplacement": "={{ [ $fromAI('order_number', 'Order number, e.g. ORD-10023', 'string'), $fromAI('email', 'Email address used at checkout', 'string'), $('Settings').first().json.timezone ] }}"
         }
       },
       "id": "6cba0b3e-3c6b-40d9-a6ac-ceeb9b3730da",
@@ -177,7 +214,7 @@
       "type": "n8n-nodes-base.postgresTool",
       "typeVersion": 2.5,
       "position": [
-        640,
+        980,
         220
       ],
       "credentials": {
@@ -201,7 +238,7 @@
       "type": "n8n-nodes-base.postgresTool",
       "typeVersion": 2.5,
       "position": [
-        840,
+        1140,
         220
       ],
       "credentials": {
@@ -214,7 +251,7 @@
       "parameters": {
         "descriptionType": "manual",
         "toolDescription": "Send an alert to the customer service Telegram group. Use after creating a high or urgent ticket.",
-        "chatId": "={{ $('Config').first().json.cs_chat_id }}",
+        "chatId": "={{ $('Settings').first().json.cs_chat_id }}",
         "text": "={{ 'Support agent handoff\\n' + $fromAI('message', 'Ticket reference, priority, order number and a one-line summary', 'string') }}",
         "additionalFields": {
           "appendAttribution": false
@@ -225,7 +262,7 @@
       "type": "n8n-nodes-base.telegramTool",
       "typeVersion": 1.2,
       "position": [
-        1040,
+        1300,
         220
       ],
       "credentials": {
@@ -246,13 +283,13 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        720,
+        940,
         -300
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.cs_chat_id }}",
+        "chatId": "={{ $('Settings').first().json.cs_chat_id }}",
         "text": "={{ 'Support agent failed for chat session ' + $('Website Chat').item.json.sessionId + '\\nCustomer wrote: ' + String($('Website Chat').item.json.chatInput).slice(0, 300) + '\\nError: ' + ($json.error?.message ?? $json.error ?? 'unknown') }}",
         "additionalFields": {
           "appendAttribution": false
@@ -263,7 +300,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        760,
+        980,
         -120
       ],
       "credentials": {
@@ -278,9 +315,9 @@
         "assignments": {
           "assignments": [
             {
-              "id": "b8845f91-ec1c-4a88-a790-55248ed57f3a",
+              "id": "1fc7f7c6-b714-4886-aa13-394241bfa931",
               "name": "output",
-              "value": "Maaf, sistem kami sedang ada gangguan. Tim CS sudah diberi tahu dan akan menghubungi Anda. / Sorry, something went wrong on our side. Our team has been notified and will get back to you.",
+              "value": "={{ $('Settings').first().json.reply_texts.agent_unavailable }}",
               "type": "string"
             }
           ]
@@ -292,7 +329,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        980,
+        1200,
         -120
       ]
     }
@@ -311,6 +348,17 @@
       ]
     },
     "Config": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
       "main": [
         [
           {

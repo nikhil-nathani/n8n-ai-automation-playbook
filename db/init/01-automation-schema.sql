@@ -20,7 +20,8 @@ CREATE TABLE IF NOT EXISTS leads (
   city         text,
   source       text,
   message      text,
-  budget_idr   bigint,
+  budget          numeric(16, 2),
+  budget_currency char(3),
   score        integer CHECK (score BETWEEN 0 AND 100),
   tier         text NOT NULL DEFAULT 'needs_review'
                CHECK (tier IN ('hot', 'warm', 'cold', 'needs_review')),
@@ -43,7 +44,7 @@ CREATE TABLE IF NOT EXISTS orders (
   status          text NOT NULL
                   CHECK (status IN ('pending', 'paid', 'shipped', 'delivered', 'cancelled', 'refunded')),
   total_amount    numeric(14, 2) NOT NULL,
-  currency        char(3) NOT NULL DEFAULT 'IDR',
+  currency        char(3) NOT NULL,
   carrier         text,
   tracking_number text,
   created_at      timestamptz NOT NULL DEFAULT now(),
@@ -72,18 +73,20 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 );
 CREATE INDEX IF NOT EXISTS support_tickets_status_idx ON support_tickets (status, created_at);
 
--- Supplier invoices (workflow 03). dedupe_key = NPWP or normalised vendor name + invoice number.
+-- Supplier invoices (workflow 03). dedupe_key = tax ID (NPWP, GST no., TRN, ABN, VAT ID) or
+-- normalised vendor name, plus invoice number. total_base is total_amount converted to base_currency.
 CREATE TABLE IF NOT EXISTS ap_invoices (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   dedupe_key      text NOT NULL UNIQUE,
   vendor_name     text NOT NULL,
-  vendor_npwp     text,
+  vendor_tax_id   text,
   invoice_number  text NOT NULL,
   invoice_date    date NOT NULL,
   due_date        date,
   currency        char(3) NOT NULL,
   total_amount    numeric(16, 2) NOT NULL,
-  total_idr       bigint NOT NULL,
+  total_base      numeric(16, 2) NOT NULL,
+  base_currency   char(3) NOT NULL,
   file_name       text,
   email_from      text,
   status          text NOT NULL DEFAULT 'pending_approval'

@@ -3,7 +3,7 @@
   "nodes": [
     {
       "parameters": {
-        "content": "## Lead intake and qualification\nWebsite forms, landing pages and marketplace inquiry forwarders POST to `/webhook/lead-intake` (header auth).\n\n1. Normalise the payload: Indonesian phone numbers to +62, budgets like \"5jt\" or \"Rp 5.000.000\" to integer Rupiah. Drop bots via a honeypot field.\n2. Answer **202** immediately so the form never waits on the LLM.\n3. Claude Haiku scores fit and intent against a JSON schema. Leads can write in Bahasa Indonesia or English.\n4. Upsert into Postgres `leads` (system of record) and mirror to Google Sheets for the sales admin.\n5. Hot leads ping the sales group, warm leads post silently, failures go to ops for manual review.\n\nEdit **Config** first. Docs: `docs/01-lead-qualification.md`",
+        "content": "## Lead intake and qualification\nWebsite forms, landing pages and marketplace inquiry forwarders POST to `/webhook/lead-intake` (header auth).\n\n1. Normalise the payload with the region preset from **Config**/**Settings**: phone numbers to E.164 (`0812...` becomes `+62812...` with the Indonesia preset), free-text budgets like \"5jt\", \"Rp 5.000.000\" or \"SGD 5,000\" to the preset currency. Drop bots via a honeypot field.\n2. Answer **202** immediately so the form never waits on the LLM.\n3. Claude Haiku scores fit and intent against a JSON schema. Leads can write in the customer language, English or a mix; reasons come back in the staff language.\n4. Upsert into Postgres `leads` (system of record) and mirror to Google Sheets for the sales admin.\n5. Hot leads ping the sales group, warm leads post silently, failures go to ops for manual review.\n\nEdit **Config** first: `region` picks the preset (ID, SG, AE, AU, EU), and any field left empty uses the preset value. Docs: `docs/01-lead-qualification.md`",
         "height": 460,
         "width": 500,
         "color": 5
@@ -21,7 +21,7 @@
       "parameters": {
         "content": "### 1. Intake\nInvalid payloads get **422** with reasons, so the website can show them. Valid ones get **202** and the rest runs after the HTTP response is sent.",
         "height": 500,
-        "width": 700,
+        "width": 920,
         "color": 7
       },
       "id": "1bd4181f-9540-479f-a8aa-fe07dcc276d7",
@@ -61,37 +61,61 @@
         "assignments": {
           "assignments": [
             {
-              "id": "04d70d5a-aaaf-411e-ae5e-cc6cb05d8c55",
-              "name": "company_context",
-              "value": "We implement workflow automation for Indonesian SMEs (distribution, F&B groups, clinics, logistics). Ideal customer: 20-300 staff, owner or operations/finance head, manual admin work in spreadsheets and WhatsApp, budget from Rp 15 juta per project.",
+              "id": "35d462dc-27ad-4559-a263-b4649f1d591f",
+              "name": "region",
+              "value": "ID",
               "type": "string"
             },
             {
               "id": "9a185ea8-5b2f-46da-aac1-03fc569cd919",
               "name": "staff_language",
-              "value": "English",
+              "value": "",
               "type": "string"
             },
             {
-              "id": "ddf201cd-3bea-4ed9-a5c7-c452190ab3cf",
-              "name": "usd_to_idr",
-              "value": 16000,
-              "type": "number"
+              "id": "0d4210fe-facd-47b0-a70e-1590e214b7d5",
+              "name": "customer_language",
+              "value": "",
+              "type": "string"
             },
             {
-              "id": "854036d6-0944-40ba-a7cd-12485b1a245f",
+              "id": "d73a8634-6179-41dc-a675-7b3e9090c2d6",
+              "name": "currency",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "8d4bcb43-3291-420d-a1c3-c908aa293336",
+              "name": "phone_country_code",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "5812b502-d25f-4a71-a6b9-d1e4c4cfd21a",
+              "name": "fx_rates",
+              "value": "",
+              "type": "string"
+            },
+            {
+              "id": "c94a080a-d023-4cd2-af1e-ace5e545edc4",
+              "name": "company_context",
+              "value": "We implement workflow automation for SMEs in distribution, F&B, clinics and logistics. Ideal customer: 20-300 staff, owner or operations/finance head, manual admin work in spreadsheets and WhatsApp, budget from Rp 15 juta per project.",
+              "type": "string"
+            },
+            {
+              "id": "56b172aa-1825-4b30-acd0-daa993432eec",
               "name": "sales_chat_id",
               "value": "REPLACE_WITH_SALES_TELEGRAM_CHAT_ID",
               "type": "string"
             },
             {
-              "id": "ca3546a7-6694-47c4-a74b-d2bb4bcc0f45",
+              "id": "270b2906-9657-4a3f-adee-be394fc67666",
               "name": "ops_chat_id",
               "value": "REPLACE_WITH_OPS_TELEGRAM_CHAT_ID",
               "type": "string"
             },
             {
-              "id": "8ebbb186-cc5d-4990-a78a-52a99a170c1c",
+              "id": "4879f62e-9fc8-4ab6-acba-b25265e5b130",
               "name": "sheet_id",
               "value": "REPLACE_WITH_GOOGLE_SHEET_ID",
               "type": "string"
@@ -112,14 +136,27 @@
     },
     {
       "parameters": {
-        "jsCode": "// Reject junk here so it never costs LLM tokens.\nconst FREE_DOMAINS = new Set(['gmail.com', 'yahoo.com', 'yahoo.co.id', 'hotmail.com', 'outlook.com', 'icloud.com', 'ymail.com']);\nconst clean = (v, max = 300) => String(v ?? '').replace(/\\s+/g, ' ').trim().slice(0, max);\n\n// \"Rp 5.000.000\", \"5jt\", \"10 juta\", \"750rb\", \"1,5 M\", \"USD 2000\" -> integer Rupiah (null if unknown).\n// Indonesian notation uses \".\" for thousands and \",\" for decimals; \"M\" is miliar (10^9).\n// Ranges such as \"15-20jt\" resolve to the lower bound.\nfunction parseIdr(raw, usdRate) {\n  const s = clean(raw, 80).toLowerCase();\n  if (!s) return null;\n  const isUsd = /usd|\\$|dollar/.test(s);\n  const m = s.replace(/rp\\.?|idr|usd|\\$/g, '').match(/(\\d[\\d.,]*)(?:\\s*-\\s*\\d[\\d.,]*)?\\s*(miliar|milyar|m|juta|jt|ribu|rb|k)?\\b/);\n  if (!m) return null;\n  let num = m[1];\n  num = /,\\d{1,2}$/.test(num) ? num.replace(/\\./g, '').replace(',', '.') : num.replace(/[.,](?=\\d{3}\\b)/g, '');\n  let value = parseFloat(num);\n  if (Number.isNaN(value)) return null;\n  const unit = m[2] ?? '';\n  if (['miliar', 'milyar', 'm'].includes(unit)) value *= 1e9;\n  else if (['juta', 'jt'].includes(unit)) value *= 1e6;\n  else if (['ribu', 'rb', 'k'].includes(unit)) value *= 1e3;\n  return Math.round(isUsd ? value * usdRate : value);\n}\n\nconst usdRate = Number($('Config').first().json.usd_to_idr);\n\nreturn $input.all().map((item) => {\n  const body = item.json.body ?? {};\n  const email = clean(body.email, 254).toLowerCase();\n  const phone = clean(body.phone ?? body.whatsapp, 30).replace(/[^\\d+]/g, '').replace(/^0/, '+62').replace(/^62/, '+62');\n  const message = clean(body.message, 4000);\n  const errors = [];\n\n  if (!email && !phone) errors.push('email or WhatsApp number is required');\n  if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) errors.push('email is invalid');\n  if (clean(body.website)) errors.push('honeypot field was filled');\n  if (message.length < 5) errors.push('message is too short');\n\n  const domain = email.split('@')[1] ?? '';\n  return {\n    json: {\n      valid: errors.length === 0,\n      errors,\n      lead: {\n        name: clean(body.name, 120),\n        email: email || null,\n        phone: phone || null,\n        is_free_email: FREE_DOMAINS.has(domain),\n        company: clean(body.company, 160),\n        role: clean(body.role, 120),\n        city: clean(body.city, 80),\n        budget_raw: clean(body.budget, 80),\n        budget_idr: parseIdr(body.budget, usdRate),\n        message,\n        source: clean(body.source, 60) || 'website',\n        received_at: new Date().toISOString(),\n      },\n    },\n  };\n});"
+        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+      },
+      "id": "ac6bc251-38d8-4385-a9ab-d0b4c3f42ef0",
+      "name": "Settings",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Reject junk here so it never costs LLM tokens.\n// <region-lib: parseAmount convertToBase normalisePhone>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nfunction parseAmount(raw, settings) {\n  const text = String(raw ?? '').trim().toLowerCase();\n  if (!text) return null;\n  const hints = [\n    ['IDR', /\\brp\\.?|\\bidr\\b/],\n    ['SGD', /s\\$|\\bsgd\\b/],\n    ['AUD', /a\\$|\\baud\\b/],\n    ['AED', /\\baed\\b|\\bdhs?\\b|\\bdirhams?\\b/],\n    ['EUR', /€|\\beur\\b|\\beuros?\\b/],\n    ['USD', /us\\$|\\busd\\b|\\$|\\bdollars?\\b/],\n  ];\n  const currency = (hints.find(([, re]) => re.test(text)) ?? [settings.currency])[0];\n  const stripped = text.replace(/us\\$|s\\$|a\\$|\\$|€|\\brp\\.?|\\b(idr|sgd|aud|aed|eur|euros?|usd|dollars?|dhs?|dirhams?)\\b/g, ' ');\n  const m = stripped.match(/(\\d[\\d.,]*)(?:\\s*-\\s*\\d[\\d.,]*)?\\s*([a-z]+)?/);\n  if (!m) return null;\n\n  let num = m[1].replace(/[.,]$/, '');\n  const hasDot = num.includes('.');\n  const hasComma = num.includes(',');\n  if (hasDot && hasComma) {\n    const decimal = num.lastIndexOf('.') > num.lastIndexOf(',') ? '.' : ',';\n    num = num.split(decimal === '.' ? ',' : '.').join('').replace(',', '.');\n  } else if (hasDot || hasComma) {\n    const sep = hasDot ? '.' : ',';\n    const parts = num.split(sep);\n    const isDecimal = parts.length === 2 && (sep === settings.decimal_separator || parts[1].length !== 3);\n    num = isDecimal ? parts.join('.') : parts.join('');\n  }\n  let value = Number(num);\n  if (!Number.isFinite(value)) return null;\n  const unit = m[2] && settings.amount_units[m[2]];\n  if (unit) value *= unit;\n  return { value, currency };\n}\n\nfunction convertToBase(value, currency, settings) {\n  const rate = settings.fx_rates[String(currency || '').toUpperCase()];\n  if (typeof value !== 'number' || !Number.isFinite(value) || !rate) return null;\n  return Math.round(value * rate * 100) / 100;\n}\n\nfunction normalisePhone(raw, settings) {\n  let p = String(raw ?? '').replace(/[^\\d+]/g, '');\n  if (!p) return null;\n  if (p.startsWith('00')) p = '+' + p.slice(2);\n  if (p.startsWith('+')) return p;\n  const cc = String(settings.phone_country_code || '');\n  if (!cc) return p;\n  if (p.startsWith(cc) && p.length >= cc.length + 7) return '+' + p;\n  if (settings.trunk_prefix && p.startsWith(settings.trunk_prefix)) p = p.slice(settings.trunk_prefix.length);\n  return '+' + cc + p;\n}\n// </region-lib>\n\nconst settings = $('Settings').first().json;\nconst FREE_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.id', 'hotmail.com', 'outlook.com', 'live.com', 'icloud.com', 'ymail.com', 'gmx.de', 'web.de', 'bigpond.com']);\nconst clean = (v, max = 300) => String(v ?? '').replace(/\\s+/g, ' ').trim().slice(0, max);\n\nreturn $input.all().map((item, index) => {\n  const body = item.json.body ?? {};\n  const email = clean(body.email, 254).toLowerCase();\n  const phone = normalisePhone(clean(body.phone ?? body.whatsapp, 30), settings);\n  const message = clean(body.message, 4000);\n  const budget = parseAmount(clean(body.budget, 80), settings);\n  const errors = [];\n\n  if (!email && !phone) errors.push('email or WhatsApp number is required');\n  if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) errors.push('email is invalid');\n  if (clean(body.website)) errors.push('honeypot field was filled');\n  if (message.length < 5) errors.push('message is too short');\n\n  const domain = email.split('@')[1] ?? '';\n  return {\n    json: {\n      valid: errors.length === 0,\n      errors,\n      lead: {\n        name: clean(body.name, 120),\n        email: email || null,\n        phone,\n        is_free_email: FREE_DOMAINS.has(domain),\n        company: clean(body.company, 160),\n        role: clean(body.role, 120),\n        city: clean(body.city, 80),\n        budget_raw: clean(body.budget, 80),\n        budget: budget ? convertToBase(budget.value, budget.currency, settings) : null,\n        budget_currency: settings.currency,\n        message,\n        source: clean(body.source, 60) || 'website',\n        received_at: new Date().toISOString(),\n      },\n    },\n    pairedItem: { item: index },\n  };\n});"
       },
       "id": "1b3c3989-70c6-4576-a0e8-1d668d264a2d",
       "name": "Normalize & Validate",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
       "position": [
-        440,
+        660,
         0
       ]
     },
@@ -134,7 +171,7 @@
           },
           "conditions": [
             {
-              "id": "657227dd-35d0-4836-a3e0-17ba17f5ed52",
+              "id": "73b1b8ee-5e1d-46f6-a1cc-0d9329a8747a",
               "leftValue": "={{ $json.valid }}",
               "rightValue": "",
               "operator": {
@@ -154,7 +191,7 @@
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
       "position": [
-        660,
+        880,
         0
       ]
     },
@@ -171,7 +208,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        880,
+        1100,
         140
       ]
     },
@@ -188,7 +225,7 @@
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
       "position": [
-        880,
+        1100,
         -80
       ]
     },
@@ -204,19 +241,19 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1040,
+        1260,
         -420
       ]
     },
     {
       "parameters": {
         "promptType": "define",
-        "text": "=Company context:\n{{ $('Config').first().json.company_context }}\n\nLead (JSON):\n{{ JSON.stringify($json.lead, null, 2) }}",
+        "text": "=Company context:\n{{ $('Settings').first().json.company_context }}\n\nLead (JSON):\n{{ JSON.stringify($json.lead, null, 2) }}",
         "hasOutputParser": true,
         "messages": {
           "messageValues": [
             {
-              "message": "=You qualify inbound B2B leads for a small Indonesian company. Leads write in Bahasa Indonesia, English or a mix of both; read either. Use ONLY the information provided and do not invent facts about the sender's company.\n\nScore 0-100:\n- Fit (0-50): company size, industry and the sender's role compared with the ideal customer profile in the company context. Owners, directors and operations/finance heads score higher. A free email domain lowers confidence but does not disqualify; many Indonesian SMEs run on Gmail.\n- Intent (0-50): a concrete problem, a timeline, a budget, or a request for a quotation (penawaran), demo or meeting scores high. Vague curiosity scores low.\n\nTiers: hot >= 70, warm 40-69, cold < 40.\nJob applications, vendor or SEO pitches, and spam are always cold with a score of 10 or lower.\nbudget_idr is already converted to Rupiah by the workflow; do not re-interpret it.\nWrite reasons and next_step in {{ $('Config').first().json.staff_language }}, at most 3 short reasons."
+              "message": "=You qualify inbound B2B leads for a small business in {{ $('Settings').first().json.region_name }}. Leads may write in {{ $('Settings').first().json.customer_language }}, English or a mix; read any of them. Use ONLY the information provided and do not invent facts about the sender's company.\n\nScore 0-100:\n- Fit (0-50): company size, industry and the sender's role compared with the ideal customer profile in the company context. Owners, directors and operations/finance heads score higher. A free email domain lowers confidence but does not disqualify; many small businesses run on Gmail.\n- Intent (0-50): a concrete problem, a timeline, a budget, or a request for a quotation, demo or meeting scores high. Vague curiosity scores low.\n\nTiers: hot >= 70, warm 40-69, cold < 40.\nJob applications, vendor or SEO pitches, and spam are always cold with a score of 10 or lower.\nbudget is already converted to {{ $('Settings').first().json.currency }} by the workflow (null if none was stated); do not re-interpret it.\nWrite reasons and next_step in {{ $('Settings').first().json.staff_language }}, at most 3 short reasons."
             }
           ]
         }
@@ -226,7 +263,7 @@
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
       "position": [
-        1120,
+        1340,
         -80
       ],
       "retryOnFail": true,
@@ -251,7 +288,7 @@
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
       "position": [
-        1100,
+        1320,
         140
       ],
       "credentials": {
@@ -263,14 +300,14 @@
     {
       "parameters": {
         "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"score\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"tier\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"hot\",\n        \"warm\",\n        \"cold\"\n      ]\n    },\n    \"detected_language\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"id\",\n        \"en\",\n        \"mixed\"\n      ]\n    },\n    \"intent\": {\n      \"type\": \"string\",\n      \"description\": \"One line: what the lead wants\"\n    },\n    \"reasons\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 3\n    },\n    \"next_step\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"score\",\n    \"tier\",\n    \"detected_language\",\n    \"intent\",\n    \"reasons\",\n    \"next_step\"\n  ],\n  \"additionalProperties\": false\n}"
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"score\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"tier\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"hot\",\n        \"warm\",\n        \"cold\"\n      ]\n    },\n    \"detected_language\": {\n      \"type\": \"string\",\n      \"description\": \"ISO 639-1 code of the message language, or \\\"mixed\\\"\"\n    },\n    \"intent\": {\n      \"type\": \"string\",\n      \"description\": \"One line: what the lead wants\"\n    },\n    \"reasons\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 3\n    },\n    \"next_step\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"score\",\n    \"tier\",\n    \"detected_language\",\n    \"intent\",\n    \"reasons\",\n    \"next_step\"\n  ],\n  \"additionalProperties\": false\n}"
       },
       "id": "e723349b-93f8-4a5b-ae40-f514442ac201",
       "name": "Lead Score Schema",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.2,
       "position": [
-        1300,
+        1520,
         140
       ]
     },
@@ -279,91 +316,97 @@
         "assignments": {
           "assignments": [
             {
-              "id": "0cede36e-bd7b-4892-a63e-9cd9703804cc",
+              "id": "24543f16-7476-45bf-ae80-d3a796d12182",
               "name": "email",
               "value": "={{ $('Normalize & Validate').item.json.lead.email }}",
               "type": "string"
             },
             {
-              "id": "972d3928-f261-4fad-abfa-bbe1df888337",
+              "id": "9b1e7fec-87d3-4e8f-a83e-958258755969",
               "name": "phone",
               "value": "={{ $('Normalize & Validate').item.json.lead.phone }}",
               "type": "string"
             },
             {
-              "id": "94a200de-4315-4911-a094-e51cc04e423d",
+              "id": "d03473c8-9cbc-4044-ae78-8d523a637dff",
               "name": "name",
               "value": "={{ $('Normalize & Validate').item.json.lead.name }}",
               "type": "string"
             },
             {
-              "id": "75546924-cd42-4003-a6ee-63248bee53f2",
+              "id": "058bbfd4-9f8e-4739-a4c3-744fd55088b0",
               "name": "company",
               "value": "={{ $('Normalize & Validate').item.json.lead.company }}",
               "type": "string"
             },
             {
-              "id": "4b816116-b86c-4bf1-a87f-5b91c4d872d3",
+              "id": "4d236533-6625-49fc-aa62-dfb851715129",
               "name": "role",
               "value": "={{ $('Normalize & Validate').item.json.lead.role }}",
               "type": "string"
             },
             {
-              "id": "3d249850-c15e-4121-a699-7113f748e492",
+              "id": "e6719ce8-b9c5-448e-a46a-b84c4e7732cb",
               "name": "city",
               "value": "={{ $('Normalize & Validate').item.json.lead.city }}",
               "type": "string"
             },
             {
-              "id": "1413e4a3-aa22-4897-a0ee-31ceb0d9525f",
+              "id": "95a56007-65b1-40b1-ae4f-ceec7d090983",
               "name": "source",
               "value": "={{ $('Normalize & Validate').item.json.lead.source }}",
               "type": "string"
             },
             {
-              "id": "cfd9ac05-a4aa-4cee-abc9-1001490bd150",
+              "id": "5f999d0b-bfd2-4d36-a7d8-d997fedd99d7",
               "name": "message",
               "value": "={{ $('Normalize & Validate').item.json.lead.message }}",
               "type": "string"
             },
             {
-              "id": "ff1839a9-3064-44b5-ae73-2b89e1929c97",
-              "name": "budget_idr",
-              "value": "={{ $('Normalize & Validate').item.json.lead.budget_idr }}",
+              "id": "09e2d4d4-6d56-4c16-aded-7616060f3442",
+              "name": "budget",
+              "value": "={{ $('Normalize & Validate').item.json.lead.budget }}",
               "type": "number"
             },
             {
-              "id": "dbca78d6-8a9a-4434-af71-118d1626d0c6",
+              "id": "dd93befe-b0b9-4f7a-a37a-de5c9f3709af",
+              "name": "budget_currency",
+              "value": "={{ $('Normalize & Validate').item.json.lead.budget_currency }}",
+              "type": "string"
+            },
+            {
+              "id": "2253f8c2-669e-4922-a152-f5a3ee3c2350",
               "name": "received_at",
               "value": "={{ $('Normalize & Validate').item.json.lead.received_at }}",
               "type": "string"
             },
             {
-              "id": "6477ff18-f1d8-4389-abda-6ca1caef21a5",
+              "id": "47db151d-72a2-4044-a1f5-13ecb2bf595a",
               "name": "score",
               "value": "={{ $json.output.score }}",
               "type": "number"
             },
             {
-              "id": "52d561a4-f120-4683-a3aa-707b043fe7ff",
+              "id": "ad464e1d-7333-4a5b-a74d-fdd1776313da",
               "name": "tier",
               "value": "={{ $json.output.tier }}",
               "type": "string"
             },
             {
-              "id": "252a0d0c-5b58-4126-a89d-4d89b06a0615",
+              "id": "5e17afe5-1073-4bab-adce-c7dc15282199",
               "name": "reasons",
               "value": "={{ ($json.output.reasons ?? []).join('; ') }}",
               "type": "string"
             },
             {
-              "id": "fed0c15f-6be1-4658-a319-87c41f0fb775",
+              "id": "9c2fae04-8654-4362-aeee-3ba9d4f6e9f4",
               "name": "next_step",
               "value": "={{ $json.output.next_step }}",
               "type": "string"
             },
             {
-              "id": "8888c8ec-2b60-42dc-a7c4-8526376ca08a",
+              "id": "45dd8ae2-c6b9-445d-adc2-fb2e12984047",
               "name": "scored_by",
               "value": "llm",
               "type": "string"
@@ -377,7 +420,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1400,
+        1620,
         -200
       ]
     },
@@ -386,91 +429,97 @@
         "assignments": {
           "assignments": [
             {
-              "id": "e114a59b-72e8-4025-adfd-1ed9fe577f3a",
+              "id": "ee07c0e0-2e4b-4395-a758-0ef0ac550ce8",
               "name": "email",
               "value": "={{ $('Normalize & Validate').item.json.lead.email }}",
               "type": "string"
             },
             {
-              "id": "a583f8a5-587c-4716-a435-5765036c748d",
+              "id": "1a46a236-8988-42d7-a607-0d7bdcef62d3",
               "name": "phone",
               "value": "={{ $('Normalize & Validate').item.json.lead.phone }}",
               "type": "string"
             },
             {
-              "id": "1329ad21-f177-4f7d-ac5e-3680bdd52289",
+              "id": "89021ca1-6609-4ff5-adb6-ed3ac8000859",
               "name": "name",
               "value": "={{ $('Normalize & Validate').item.json.lead.name }}",
               "type": "string"
             },
             {
-              "id": "8d9495e3-61c4-4e42-a885-8d3afd0ed654",
+              "id": "b1f604ea-afef-4fd2-ab61-980353fa29f6",
               "name": "company",
               "value": "={{ $('Normalize & Validate').item.json.lead.company }}",
               "type": "string"
             },
             {
-              "id": "81b65121-4cc0-4fbb-ab88-0e61b8e007a8",
+              "id": "22d37a1f-2217-4179-a1e6-bb00030b2a9b",
               "name": "role",
               "value": "={{ $('Normalize & Validate').item.json.lead.role }}",
               "type": "string"
             },
             {
-              "id": "fa17804f-45f6-4002-a8af-1ce8da232082",
+              "id": "55f4cb0a-1def-4042-a3d2-89c35399b68c",
               "name": "city",
               "value": "={{ $('Normalize & Validate').item.json.lead.city }}",
               "type": "string"
             },
             {
-              "id": "7a76a912-37f2-44e3-ac86-71f94aaaaf79",
+              "id": "06a2a94f-3b1f-4c5a-a1da-61439fe0aa05",
               "name": "source",
               "value": "={{ $('Normalize & Validate').item.json.lead.source }}",
               "type": "string"
             },
             {
-              "id": "b138b814-31d4-4d47-ab76-42c2b3a8bde4",
+              "id": "e251c6b2-fbf3-4c81-a52d-557f455a2c80",
               "name": "message",
               "value": "={{ $('Normalize & Validate').item.json.lead.message }}",
               "type": "string"
             },
             {
-              "id": "dc210ab0-fea1-427b-af76-f31bf3a9c347",
-              "name": "budget_idr",
-              "value": "={{ $('Normalize & Validate').item.json.lead.budget_idr }}",
+              "id": "2254075b-ae26-492a-a6ca-5669bc1deb61",
+              "name": "budget",
+              "value": "={{ $('Normalize & Validate').item.json.lead.budget }}",
               "type": "number"
             },
             {
-              "id": "0366cb3b-05a9-4d9a-ab03-1c04ef2d4c6d",
+              "id": "016c0ab3-88ad-4d01-aeef-f5d9691825e3",
+              "name": "budget_currency",
+              "value": "={{ $('Normalize & Validate').item.json.lead.budget_currency }}",
+              "type": "string"
+            },
+            {
+              "id": "91189aa2-f4a6-4a06-aa67-92b95d4648a7",
               "name": "received_at",
               "value": "={{ $('Normalize & Validate').item.json.lead.received_at }}",
               "type": "string"
             },
             {
-              "id": "eeda0112-61ab-4005-ac37-dce8a654b618",
+              "id": "88fbfee5-a422-4fe7-a360-ae05da2cb623",
               "name": "score",
               "value": "={{ null }}",
               "type": "number"
             },
             {
-              "id": "969bb55b-4ab9-4243-af0e-75bd25bf1576",
+              "id": "a6898b5f-2cca-4b82-a005-72d2c2bd4a95",
               "name": "tier",
               "value": "needs_review",
               "type": "string"
             },
             {
-              "id": "ec2709dd-31f6-41c2-aa32-5ef3b3aa5ac8",
+              "id": "77c1e3aa-9a92-47ae-ab69-f3a83c891b6c",
               "name": "reasons",
               "value": "={{ 'Automatic scoring failed: ' + ($json.error?.message ?? $json.error ?? 'unknown error') }}",
               "type": "string"
             },
             {
-              "id": "5800e577-dd38-4a1b-a384-55fce60c7f72",
+              "id": "201e2c6a-b0f2-4207-a7fd-8fc7101b9a98",
               "name": "next_step",
               "value": "Score manually",
               "type": "string"
             },
             {
-              "id": "4c432ae2-44af-4946-a927-31de5e996bab",
+              "id": "6a31335f-18bb-4624-ac26-1fd64f5dfe8d",
               "name": "scored_by",
               "value": "fallback",
               "type": "string"
@@ -484,7 +533,7 @@
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
       "position": [
-        1400,
+        1620,
         220
       ]
     },
@@ -500,16 +549,16 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        1620,
+        1840,
         -260
       ]
     },
     {
       "parameters": {
         "operation": "executeQuery",
-        "query": "INSERT INTO leads (email, phone, name, company, role, city, source, message, budget_idr, score, tier, reasons, next_step, scored_by, received_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15::timestamptz)\nON CONFLICT (contact_key) DO UPDATE SET\n  name = EXCLUDED.name,\n  company = EXCLUDED.company,\n  role = EXCLUDED.role,\n  city = EXCLUDED.city,\n  source = EXCLUDED.source,\n  message = EXCLUDED.message,\n  budget_idr = EXCLUDED.budget_idr,\n  score = EXCLUDED.score,\n  tier = EXCLUDED.tier,\n  reasons = EXCLUDED.reasons,\n  next_step = EXCLUDED.next_step,\n  scored_by = EXCLUDED.scored_by,\n  updated_at = now()\nRETURNING id, email::text AS email, phone, name, company, role, city, source, budget_idr, score, tier, reasons, next_step, scored_by, received_at;",
+        "query": "INSERT INTO leads (email, phone, name, company, role, city, source, message, budget, budget_currency, score, tier, reasons, next_step, scored_by, received_at)\nVALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16::timestamptz)\nON CONFLICT (contact_key) DO UPDATE SET\n  name = EXCLUDED.name,\n  company = EXCLUDED.company,\n  role = EXCLUDED.role,\n  city = EXCLUDED.city,\n  source = EXCLUDED.source,\n  message = EXCLUDED.message,\n  budget = EXCLUDED.budget,\n  budget_currency = EXCLUDED.budget_currency,\n  score = EXCLUDED.score,\n  tier = EXCLUDED.tier,\n  reasons = EXCLUDED.reasons,\n  next_step = EXCLUDED.next_step,\n  scored_by = EXCLUDED.scored_by,\n  updated_at = now()\nRETURNING id, email, phone, name, company, role, city, source, budget, budget_currency, score, tier, reasons, next_step, scored_by, received_at;",
         "options": {
-          "queryReplacement": "={{ [ $json.email ?? null, $json.phone ?? null, $json.name ?? null, $json.company ?? null, $json.role ?? null, $json.city ?? null, $json.source ?? null, $json.message ?? null, $json.budget_idr ?? null, $json.score ?? null, $json.tier, $json.reasons ?? null, $json.next_step ?? null, $json.scored_by, $json.received_at ] }}"
+          "queryReplacement": "={{ [ $json.email ?? null, $json.phone ?? null, $json.name ?? null, $json.company ?? null, $json.role ?? null, $json.city ?? null, $json.source ?? null, $json.message ?? null, $json.budget ?? null, $json.budget_currency ?? null, $json.score ?? null, $json.tier, $json.reasons ?? null, $json.next_step ?? null, $json.scored_by, $json.received_at ] }}"
         }
       },
       "id": "95f9bc1e-57a4-4b78-a189-b6a3607b9f61",
@@ -517,7 +566,7 @@
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
       "position": [
-        1680,
+        1900,
         0
       ],
       "credentials": {
@@ -534,7 +583,7 @@
         "operation": "append",
         "documentId": {
           "__rl": true,
-          "value": "={{ $('Config').first().json.sheet_id }}",
+          "value": "={{ $('Settings').first().json.sheet_id }}",
           "mode": "id"
         },
         "sheetName": {
@@ -555,7 +604,7 @@
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
       "position": [
-        1920,
+        2140,
         160
       ],
       "credentials": {
@@ -577,7 +626,7 @@
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
       "position": [
-        2140,
+        2360,
         -420
       ]
     },
@@ -595,7 +644,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "edd7b5ba-ba18-47a2-a90b-4e0d08b14ed8",
+                    "id": "3a1aca48-73c4-4ebb-a5b9-8b25556e1a1a",
                     "leftValue": "={{ $json.tier }}",
                     "rightValue": "hot",
                     "operator": {
@@ -619,7 +668,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "f549ded3-037e-4517-a509-6526e3861b9b",
+                    "id": "a6e67079-2657-4ee3-ab16-2e4d7881a1df",
                     "leftValue": "={{ $json.tier }}",
                     "rightValue": "warm",
                     "operator": {
@@ -643,7 +692,7 @@
                 },
                 "conditions": [
                   {
-                    "id": "23bc5059-6a8c-46b4-aa16-d1249cc19e91",
+                    "id": "1f1e8e55-1ae3-4f22-a0cd-0ecd89a7835a",
                     "leftValue": "={{ $json.tier }}",
                     "rightValue": "needs_review",
                     "operator": {
@@ -670,14 +719,14 @@
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
       "position": [
-        2200,
+        2420,
         -40
       ]
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.sales_chat_id }}",
-        "text": "={{ 'HOT LEAD' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget_idr ? 'Rp ' + Number($json.budget_idr).toLocaleString('id-ID') : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
+        "chatId": "={{ $('Settings').first().json.sales_chat_id }}",
+        "text": "={{ 'HOT LEAD' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget ? $json.budget_currency + ' ' + Number($json.budget).toLocaleString($('Settings').first().json.locale) : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -687,7 +736,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2480,
+        2700,
         -260
       ],
       "credentials": {
@@ -701,8 +750,8 @@
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.sales_chat_id }}",
-        "text": "={{ 'Warm lead' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget_idr ? 'Rp ' + Number($json.budget_idr).toLocaleString('id-ID') : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
+        "chatId": "={{ $('Settings').first().json.sales_chat_id }}",
+        "text": "={{ 'Warm lead' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget ? $json.budget_currency + ' ' + Number($json.budget).toLocaleString($('Settings').first().json.locale) : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
         "additionalFields": {
           "appendAttribution": false,
           "disable_notification": true
@@ -713,7 +762,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2480,
+        2700,
         -80
       ],
       "credentials": {
@@ -727,8 +776,8 @@
     },
     {
       "parameters": {
-        "chatId": "={{ $('Config').first().json.ops_chat_id }}",
-        "text": "={{ 'Lead needs manual scoring' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget_idr ? 'Rp ' + Number($json.budget_idr).toLocaleString('id-ID') : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
+        "chatId": "={{ $('Settings').first().json.ops_chat_id }}",
+        "text": "={{ 'Lead needs manual scoring' + ($json.score !== null ? ' (' + $json.score + '/100)' : '') + '\\n\\n' + ($json.name || 'No name') + (($json.role || $json.company) ? ', ' + ($json.role || '-') + ' @ ' + ($json.company || '-') : '') + ($json.city ? ' (' + $json.city + ')' : '') + '\\n' + [$json.email, $json.phone].filter(Boolean).join(' | ') + '\\nBudget: ' + ($json.budget ? $json.budget_currency + ' ' + Number($json.budget).toLocaleString($('Settings').first().json.locale) : 'not stated') + '\\nSource: ' + $json.source + '\\n\\nWhy: ' + $json.reasons + '\\nNext: ' + $json.next_step }}",
         "additionalFields": {
           "appendAttribution": false
         }
@@ -738,7 +787,7 @@
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
       "position": [
-        2480,
+        2700,
         100
       ],
       "credentials": {
@@ -757,7 +806,7 @@
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
       "position": [
-        2480,
+        2700,
         260
       ]
     }
@@ -776,6 +825,17 @@
       ]
     },
     "Config": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
       "main": [
         [
           {

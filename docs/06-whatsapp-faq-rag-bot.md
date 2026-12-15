@@ -10,7 +10,7 @@ flowchart TB
     end
     subgraph Live["Live chat"]
         direction LR
-        W["WhatsApp Trigger<br/>status updates off"] --> CF["Config"] --> IM{"Is message?"}
+        W["WhatsApp Trigger<br/>status updates off"] --> CF["Config + Settings<br/>region preset"] --> IM{"Is message?"}
         IM -- no --> IG["Ignore"]
         IM -- yes --> CM[("Claim message ID<br/>dedupe")] --> FD{"First delivery?"}
         FD -- yes --> TX{"Text?"}
@@ -27,7 +27,7 @@ flowchart TB
 
 ## The problem
 
-For many Indonesian SMEs the WhatsApp Business number *is* the front desk. One or two admins answer the same questions about prices, delivery areas and payment methods all day. Real buying intent ("can you quote 500 pcs to Makassar?") gets buried, and evenings and weekends go unanswered.
+For many small businesses, in Indonesia and across Southeast Asia, the Middle East and Latin America, the WhatsApp Business number *is* the front desk. One or two admins answer the same questions about prices, delivery areas and payment methods all day. Real buying intent ("can you quote 500 pcs to Makassar?") gets buried, and evenings and weekends go unanswered.
 
 ## How it works
 
@@ -40,6 +40,8 @@ The AI Agent (v3.1, OpenAI chat model, Postgres memory keyed per number as `wa:<
 - `faq_knowledge_base`: vector search over the FAQ, top 4 matches. The prompt says to answer facts only from it, and if it has no answer, to say so and offer a human.
 - `capture_lead`: writes into the same `leads` table as workflow 01 (`source = 'whatsapp'`, `tier = 'needs_review'`). The phone number comes from the webhook (`'+' + wa_id`), not from the model, because it is the row's identity key and one mistyped digit would create a second lead. The model only supplies name, company and the request. Because `contact_key` falls back to the phone number, a returning WhatsApp customer updates their existing row, with the new request appended to `message`.
 - `handoff_to_staff`: Telegram message to the sales/CS group with the number and context, so a person takes over in the WhatsApp Business app.
+
+The agent replies in the customer's language and falls back to `customer_language` from the region preset when it can't tell. The fixed replies (text-only notice, agent unavailable) come from the preset's `reply_texts`: bilingual Indonesian/English for ID, English for the others.
 
 The agent can't give discounts, confirm orders or take payments; those always go to a person. It never asks for OTP codes, passwords or card numbers, which matters on a channel where scams are common.
 
@@ -73,13 +75,13 @@ Manual Trigger, Postgres, Google Sheets, Code, PGVector Vector Store (insert and
 ## Setup
 
 1. Meta side: create a Meta app with the WhatsApp product, add a phone number, and create a system user with a permanent token. n8n needs a public HTTPS URL (see `docs/self-hosting.md`) for the webhook.
-2. Import, attach credentials, set the FAQ sheet ID in *Re-index Config* and the sales chat ID in **Config**.
+2. Import, attach credentials, set the FAQ sheet ID in *Re-index Config*, and `region` and the sales chat ID in **Config**.
 3. Fill the FAQ sheet (both languages are fine as separate rows), then run **Run Re-index** once.
 4. Activate and message the business number from another phone.
 
 ## Limitations
 
-- Voice notes are common in Indonesia and are not transcribed yet. Adding a transcription step (download media via the Graph API, then a speech-to-text model) before the agent is the obvious next step.
+- Voice notes are common on WhatsApp and are not transcribed yet. Adding a transcription step (download media via the Graph API, then a speech-to-text model) before the agent is the obvious next step.
 - Re-indexing is manual. A Google Sheets trigger on edit would automate it, but full rebuilds on every keystroke are wasteful. A nightly schedule is a reasonable middle ground.
 - There is no automatic way to pause the bot while a human is chatting with the same customer. A simple fix is a `paused_until` column keyed by number, checked before the agent runs.
 

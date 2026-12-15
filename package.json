@@ -2,10 +2,11 @@
   "name": "n8n-ai-automation-playbook",
   "version": "1.0.0",
   "private": true,
-  "description": "Production-style, importable n8n + LLM workflows with a queue-mode self-hosting stack.",
+  "description": "Importable n8n + LLM workflows for a small-business back office (WhatsApp-first intake, invoice extraction, approvals) with region presets and a queue-mode self-hosting stack.",
   "type": "module",
   "scripts": {
     "validate": "node scripts/validate-workflows.mjs",
+    "sync:region": "node scripts/sync-region-code.mjs",
     "test": "node --test"
   },
   "engines": {

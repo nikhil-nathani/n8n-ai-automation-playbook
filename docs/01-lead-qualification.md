@@ -4,7 +4,7 @@ File: [`workflows/01-lead-qualification.json`](../workflows/01-lead-qualificatio
 
 ```mermaid
 flowchart LR
-    W["Webhook POST /lead-intake<br/>header auth"] --> C["Config"] --> N["Normalize & Validate<br/>+62 phones, budget to IDR, honeypot"]
+    W["Webhook POST /lead-intake<br/>header auth"] --> C["Config + Settings<br/>region preset"] --> N["Normalize & Validate<br/>E.164 phones, budget to base currency, honeypot"]
     N --> V{"Valid?"}
     V -- no --> R422["Respond 422 + reasons"]
     V -- yes --> R202["Respond 202"] --> Q["Qualify Lead<br/>Claude Haiku + JSON schema"]
@@ -27,9 +27,9 @@ Inquiries arrive from the website form, landing pages and marketplace forwarders
 ## How it works
 
 1. **Intake.** The site's backend (not the browser) POSTs JSON to `/webhook/lead-intake` with a shared header secret. The header is checked by the *Lead webhook header auth* credential.
-2. **Normalise before spending tokens.** A Code node cleans the fields, converts phone numbers written as `0812...` or `62812...` to `+62812...` and parses Indonesian budget notation into integer Rupiah: `Rp 5.000.000`, `5jt`, `10 juta`, `750rb`, `1,5 M` (miliar), `USD 2000` (converted at the rate in Config). A hidden `website` honeypot field catches most form bots. Junk is rejected here with a 422 and never reaches the LLM.
+2. **Normalise before spending tokens.** A Code node cleans the fields and applies the region preset (see [region-presets.md](region-presets.md)). Phone numbers become E.164: with the Indonesia preset, `0812...` and `62812...` become `+62812...`; with Singapore, `9123 4567` becomes `+6591234567`. Free-text budgets are parsed with the local notation and converted to the preset currency: `Rp 5.000.000`, `5jt`, `10 juta`, `1,5 M` (miliar) for Indonesia; `SGD 5,000`, `12k` for Singapore; `5.000,00 €` for the EU; a budget in another currency such as `USD 2000` is converted with the preset's `fx_rates`. A hidden `website` honeypot field catches most form bots. Junk is rejected here with a 422 and never reaches the LLM.
 3. **Answer fast.** Valid submissions get `202` right away. Scoring happens after the HTTP response, so the form never waits on an LLM call.
-4. **Score.** A Basic LLM Chain with Claude Haiku 5.5 and a Structured Output Parser returns `score`, `tier`, `detected_language`, `intent`, `reasons`, `next_step`. The prompt reads Indonesian, English or a mix, and writes the reasons in the language set in Config (`staff_language`). The rubric is explicit (fit 0-50, intent 0-50), and job applications or vendor pitches are always cold. Haiku is enough here: the output is one short JSON object per lead, and a larger model costs more without changing the tier.
+4. **Score.** A Basic LLM Chain with Claude Haiku 5.5 and a Structured Output Parser returns `score`, `tier`, `detected_language`, `intent`, `reasons`, `next_step`. The prompt names the region, expects leads in the customer language, English or a mix, and writes the reasons in `staff_language` (English unless Config says otherwise). The rubric is explicit (fit 0-50, intent 0-50), and job applications or vendor pitches are always cold. Haiku is enough here: the output is one short JSON object per lead, and a larger model costs more without changing the tier.
 5. **Persist.** Postgres `leads` is the system of record. `contact_key` is a generated column (`COALESCE(lower(email), phone)`), so the same person submitting twice updates one row. A web lead without an email is keyed by phone, so if that person later writes on WhatsApp (workflow 06) the two merge. A web lead with an email does not merge with their WhatsApp lead, because the keys differ. Google Sheets gets a copy for the sales admin.
 6. **Route.** Hot leads notify the sales group. Warm leads post with `disable_notification` so the group sees them without a buzz. Failed scoring goes to ops. Cold leads are stored with no message.
 
@@ -58,7 +58,7 @@ Webhook, Edit Fields (Set), Code, If, Respond to Webhook, Basic LLM Chain, Anthr
 
 ## Setup
 
-1. Import the JSON, then open **Config** and set the company context (your ideal customer in two or three sentences), `staff_language`, `usd_to_idr`, both Telegram chat IDs and the Sheet ID.
+1. Import the JSON, then open **Config** and set `region`, the company context (your ideal customer in two or three sentences), both Telegram chat IDs and the Sheet ID. Leave `staff_language`, `customer_language`, `currency`, `phone_country_code` and `fx_rates` empty to use the preset, or fill them in to override it.
 2. Attach the credentials listed above.
 3. Activate. The production URL is `https://<your-n8n>/webhook/lead-intake`.
 4. Test:
@@ -71,12 +71,13 @@ curl -X POST https://n8n.example.com/webhook/lead-intake \
        "source":"website","website":""}'
 ```
 
-Expected: `202 {"ok":true}`, a row in `leads` with `budget_idr = 20000000` and `scored_by = 'llm'`, and a Telegram message if the model rates it hot. If `scored_by` is `fallback`, open the execution and look at the error on *Qualify Lead (LLM)*.
+Expected: `202 {"ok":true}`, a row in `leads` with `budget = 20000000`, `budget_currency = 'IDR'` and `scored_by = 'llm'`, and a Telegram message if the model rates it hot. If `scored_by` is `fallback`, open the execution and look at the error on *Qualify Lead (LLM)*.
 
 ## Limitations
 
 - The 202 is sent before the database write. If Postgres is unavailable for longer than the retries, that lead exists only in the failed execution (which you can retry from the n8n UI). For zero-loss intake, have the website store the submission too, or move the Respond node after the upsert and accept slower responses.
-- The USD rate is a static Config value, which is fine for budget sizing but not for accounting.
+- Exchange rates are static preset or Config values, which is fine for budget sizing but not for accounting.
+- Phone numbers without a country code can only be normalised when the preset has a default country. The EU preset has none, so set `phone_country_code` or ask for international numbers on the form.
 - The model scores from what the lead wrote; it does no enrichment (company lookup, LinkedIn). Add an HTTP Request to an enrichment API before the chain if you need it.
 
 ## Estimated time saved
