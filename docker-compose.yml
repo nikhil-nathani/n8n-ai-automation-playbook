@@ -1,4 +1,5 @@
-# Self-hosted n8n in queue mode:
+# Backroom: self-hosted n8n in queue mode.
+#
 #   n8n (main)  -> editor UI, REST API, webhooks, schedules; enqueues executions
 #   n8n-worker  -> pulls executions from Redis and runs them (scale horizontally)
 #   postgres    -> n8n's own database + an "automation" database for business data (pgvector enabled)
@@ -11,8 +12,13 @@
 #   docker compose --profile proxy up -d      # with Caddy in front (needs a public DNS name)
 #   docker compose up -d --scale n8n-worker=3 # more workers
 
+name: backroom
+
 x-n8n-common: &n8n-common
   image: docker.n8n.io/n8nio/n8n:${N8N_VERSION:-3.6.4}
+  labels:
+    app: backroom
+    component: n8n
   restart: unless-stopped
   environment: &n8n-env
     # --- Database (n8n's own state: workflows, credentials, executions)
@@ -41,8 +47,8 @@ x-n8n-common: &n8n-common
     N8N_SECURE_COOKIE: ${N8N_SECURE_COOKIE:-false}
     N8N_PROXY_HOPS: ${N8N_PROXY_HOPS:-0}
     # --- Time
-    GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-Asia/Jakarta}
-    TZ: ${GENERIC_TIMEZONE:-Asia/Jakarta}
+    GENERIC_TIMEZONE: ${GENERIC_TIMEZONE:-UTC}
+    TZ: ${GENERIC_TIMEZONE:-UTC}
     # --- Housekeeping
     EXECUTIONS_DATA_PRUNE: "true"
     EXECUTIONS_DATA_MAX_AGE: ${EXECUTIONS_DATA_MAX_AGE:-336}
@@ -58,6 +64,9 @@ x-n8n-common: &n8n-common
 
 services:
   postgres:
+    labels:
+      app: backroom
+      component: database
     # pgvector image = stock Postgres 16 + the "vector" extension used by the RAG workflow
     image: pgvector/pgvector:pg16
     restart: unless-stopped
@@ -78,6 +87,9 @@ services:
       retries: 10
 
   redis:
+    labels:
+      app: backroom
+      component: queue
     image: redis:7-alpine
     restart: unless-stopped
     command: ["redis-server", "--requirepass", "${REDIS_PASSWORD:?set REDIS_PASSWORD in .env}", "--appendonly", "yes"]
@@ -109,6 +121,9 @@ services:
 
   n8n-worker:
     <<: *n8n-common
+    labels:
+      app: backroom
+      component: worker
     command: worker --concurrency=${N8N_WORKER_CONCURRENCY:-10}
     volumes:
       - n8n_data:/home/node/.n8n
@@ -121,6 +136,9 @@ services:
         condition: service_healthy
 
   caddy:
+    labels:
+      app: backroom
+      component: proxy
     image: caddy:2-alpine
     restart: unless-stopped
     profiles: ["proxy"]

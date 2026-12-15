@@ -1,5 +1,5 @@
 {
-  "name": "04 - Order Support Agent",
+  "name": "Backroom 04 - Order Support Agent",
   "nodes": [
     {
       "parameters": {
@@ -8,7 +8,7 @@
         "width": 520,
         "color": 5
       },
-      "id": "6929dbd3-3a77-4f1d-a4c8-003a92fc2efd",
+      "id": "6db7a919-4767-45e9-a180-8008c891fd20",
       "name": "Note: Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -21,14 +21,14 @@
       "parameters": {
         "public": true,
         "mode": "hostedChat",
-        "initialMessages": "Halo! Saya asisten toko. Ada yang bisa dibantu soal pesanan Anda?\nHi! Ask me about your order.",
+        "initialMessages": "Hi! Ask me about your order, a delivery or a return.",
         "options": {
           "title": "Customer Support",
-          "subtitle": "Bahasa Indonesia / English",
+          "subtitle": "Orders, deliveries and returns",
           "responseMode": "lastNode"
         }
       },
-      "id": "d0ed69fa-48a6-4ed1-a82b-03d81fb5e36c",
+      "id": "3b383e67-2974-4514-ae88-cf6ad5d2cfa9",
       "name": "Website Chat",
       "type": "@n8n/n8n-nodes-langchain.chatTrigger",
       "typeVersion": 1.1,
@@ -45,7 +45,7 @@
             {
               "id": "90ad2883-e81c-4920-af7d-ba4d26cbbf1e",
               "name": "region",
-              "value": "ID",
+              "value": "INTL",
               "type": "string"
             },
             {
@@ -69,7 +69,7 @@
             {
               "id": "66bf29f6-934f-472f-a4be-6f8616929330",
               "name": "store_policy",
-              "value": "Returns within 7 days of delivery for unused items. Refunds are processed within 3-5 working days after approval. Delivery in Jabodetabek takes 1-2 working days, other regions 2-5.",
+              "value": "Returns within 7 days of delivery for unused items. Refunds are processed within 3-5 working days after approval. Delivery takes 1-2 working days within the city and 2-5 working days elsewhere.",
               "type": "string"
             }
           ]
@@ -77,7 +77,7 @@
         "options": {},
         "includeOtherFields": true
       },
-      "id": "23d71eab-dc64-4109-acba-1fe4f06c2bf2",
+      "id": "d75ba89f-e60b-47af-ac7c-bda89c47b0a7",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -88,9 +88,9 @@
     },
     {
       "parameters": {
-        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+        "jsCode": "// <region-lib: PRESETS REPLY_TEXTS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"INTL\": {\n    \"region_name\": \"international (no specific country)\",\n    \"currency\": \"USD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-US\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"UTC\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT/GST\",\n    \"tax_rates\": [],\n    \"tax_id_name\": \"tax ID\",\n    \"tax_id_pattern\": \"\",\n    \"approval_threshold\": 2000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"USD\": 1,\n      \"EUR\": 1.16,\n      \"GBP\": 1.35,\n      \"SGD\": 0.77,\n      \"AUD\": 0.65,\n      \"AED\": 0.2723,\n      \"IDR\": 0.000061\n    },\n    \"invoice_hints\": \"Documents may be in any language. Read the supplier tax registration number (VAT ID, GST number or similar) if one is printed.\"\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\"\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\"\n  }\n};\n\nconst REPLY_TEXTS = {\n  \"English\": {\n    \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n    \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n  },\n  \"Bahasa Indonesia\": {\n    \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda.\",\n    \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan segera membalas pesan Anda.\"\n  },\n  \"Arabic\": {\n    \"text_only\": \"شكراً لك! يمكنني قراءة الرسائل النصية فقط حالياً، يرجى كتابة سؤالك.\",\n    \"agent_unavailable\": \"عذراً، حدث خطأ لدينا. سيرد عليك فريقنا قريباً.\"\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'INTL').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  settings.reply_texts = REPLY_TEXTS[settings.customer_language] ?? REPLY_TEXTS.English;\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
       },
-      "id": "05921858-cb6c-4d42-a60d-0ed61bf4cbc9",
+      "id": "c4952610-0bb0-4047-a28b-c79ea91e7c7c",
       "name": "Settings",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -104,12 +104,12 @@
         "promptType": "auto",
         "text": "={{ $json.chatInput }}",
         "options": {
-          "systemMessage": "=You are the customer support assistant for an online store in {{ $('Settings').first().json.region_name }}. Reply in the customer's language; if you can't tell what it is, use {{ $('Settings').first().json.customer_language }}. Keep replies short and polite (in Bahasa Indonesia, address the customer as Kak or Anda).\n\nYou can:\n- look up an order with lookup_order. You need BOTH the order number (format ORD-12345) and the email used at checkout. Ask for whichever is missing. Never reveal order details if the email does not match.\n- open a ticket with create_ticket when you cannot resolve the issue yourself.\n- notify staff with notify_staff for anything urgent.\n\nRules:\n- Only state order facts returned by lookup_order. If the lookup returns nothing, say you could not find the order and ask the customer to check the number and email.\n- You cannot approve refunds, cancellations, address changes or compensation. For those, create a ticket (category refund/billing/shipping, priority high), call notify_staff, and tell the customer a staff member will confirm within 1 working day. Never promise the outcome.\n- Angry customers, legal threats, suspected fraud or safety issues: create an urgent ticket and notify staff.\n- Never ask for passwords, OTP codes, or full card numbers.\n- After creating a ticket, give the customer the ticket reference.\n\nStore policy: {{ $('Settings').first().json.store_policy }}",
+          "systemMessage": "=You are the customer support assistant for an online store (market: {{ $('Settings').first().json.region_name }}). Reply in the customer's language; if you can't tell what it is, use {{ $('Settings').first().json.customer_language }}. Keep replies short and polite.\n\nYou can:\n- look up an order with lookup_order. You need BOTH the order number (format ORD-12345) and the email used at checkout. Ask for whichever is missing. Never reveal order details if the email does not match.\n- open a ticket with create_ticket when you cannot resolve the issue yourself.\n- notify staff with notify_staff for anything urgent.\n\nRules:\n- Only state order facts returned by lookup_order. If the lookup returns nothing, say you could not find the order and ask the customer to check the number and email.\n- You cannot approve refunds, cancellations, address changes or compensation. For those, create a ticket (category refund/billing/shipping, priority high), call notify_staff, and tell the customer a staff member will confirm within 1 working day. Never promise the outcome.\n- Angry customers, legal threats, suspected fraud or safety issues: create an urgent ticket and notify staff.\n- Never ask for passwords, OTP codes, or full card numbers.\n- After creating a ticket, give the customer the ticket reference.\n\nStore policy: {{ $('Settings').first().json.store_policy }}",
           "maxIterations": 8,
           "enableStreaming": false
         }
       },
-      "id": "02bc0d7e-a8dc-4203-ab15-36914f305409",
+      "id": "f020fee8-dc13-48ed-a716-c7f2669ad22a",
       "name": "Support Agent",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
@@ -129,7 +129,7 @@
         "width": 560,
         "color": 7
       },
-      "id": "25fc5270-2894-4b46-a726-077c76c163b0",
+      "id": "4e58d131-7693-4f84-af9a-a310b8901fcb",
       "name": "Note: Agent model and memory",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -150,7 +150,7 @@
           "maxTokensToSample": 2048
         }
       },
-      "id": "687af4e7-52d2-4379-ae54-56e3f8c89f01",
+      "id": "786b44e3-3f19-448f-ade6-fdda5dddc3f8",
       "name": "Claude Opus",
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
@@ -169,7 +169,7 @@
         "tableName": "n8n_chat_histories",
         "contextWindowLength": 10
       },
-      "id": "6efdffc8-622b-4380-a22d-a8f39b279f53",
+      "id": "22a79580-8fa8-4604-a21e-03ab9083d174",
       "name": "Chat Memory",
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.3,
@@ -190,7 +190,7 @@
         "width": 520,
         "color": 7
       },
-      "id": "533d0a30-56bc-4d18-ad10-d528e091ef59",
+      "id": "524cbb51-a9e5-446c-ab1d-b9e10af157a8",
       "name": "Note: Tools",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -209,7 +209,7 @@
           "queryReplacement": "={{ [ $fromAI('order_number', 'Order number, e.g. ORD-10023', 'string'), $fromAI('email', 'Email address used at checkout', 'string'), $('Settings').first().json.timezone ] }}"
         }
       },
-      "id": "6cba0b3e-3c6b-40d9-a6ac-ceeb9b3730da",
+      "id": "bf5a7fe2-141d-44c0-ae81-48f2396c04f6",
       "name": "lookup_order",
       "type": "n8n-nodes-base.postgresTool",
       "typeVersion": 2.5,
@@ -233,7 +233,7 @@
           "queryReplacement": "={{ [ $fromAI('email', 'Customer email if known, otherwise empty string', 'string'), $fromAI('order_number', 'Order number if known, otherwise empty string', 'string'), $fromAI('category', 'One of: shipping, refund, product, billing, account, other', 'string'), $fromAI('priority', 'One of: low, normal, high, urgent', 'string'), $fromAI('summary', 'Two or three sentences in English for the staff member: the problem, what the customer wants, what you already told them', 'string') ] }}"
         }
       },
-      "id": "53540320-12ef-47b0-ae2d-ee387a8e5baa",
+      "id": "d5d90692-a605-4766-a642-ac7f749c83d1",
       "name": "create_ticket",
       "type": "n8n-nodes-base.postgresTool",
       "typeVersion": 2.5,
@@ -257,7 +257,7 @@
           "appendAttribution": false
         }
       },
-      "id": "99abf1a3-06ba-48ac-ae55-6fd47700cf13",
+      "id": "8694954e-b43c-4106-ae41-b8a1d51195a1",
       "name": "notify_staff",
       "type": "n8n-nodes-base.telegramTool",
       "typeVersion": 1.2,
@@ -278,7 +278,7 @@
         "width": 480,
         "color": 3
       },
-      "id": "f904514e-171a-48a3-aef2-98cedd8440d7",
+      "id": "e91a437f-44b9-4497-aed8-fbfaa6e4d3fd",
       "name": "Note: Fallback",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -295,7 +295,7 @@
           "appendAttribution": false
         }
       },
-      "id": "633da96e-2bb1-46cc-a8a1-f45c89665458",
+      "id": "64485b1f-0d0d-4d00-a4f5-2ca33265f282",
       "name": "Alert CS Group",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -324,7 +324,7 @@
         },
         "options": {}
       },
-      "id": "ed76b6d1-b8a8-4d87-a112-69eeabc8049b",
+      "id": "fdcfe098-ca0f-4ba5-a01c-59d9d447c5a5",
       "name": "Holding Reply",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,

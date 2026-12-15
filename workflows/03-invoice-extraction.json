@@ -1,14 +1,14 @@
 {
-  "name": "03 - Supplier Invoice Extraction & Approval",
+  "name": "Backroom 03 - Supplier Invoice Extraction & Approval",
   "nodes": [
     {
       "parameters": {
-        "content": "## Accounts payable inbox\nSuppliers email PDF invoices to a shared mailbox (for example `tagihan@` / `invoices@`).\n\n1. IMAP picks up unread mail; each PDF attachment becomes one item.\n2. PDF text → **Information Extractor** with a JSON schema (vendor, tax ID, invoice number, dates, currency, tax, total, line items). The prompt adds the local conventions from the region preset (with the default Indonesia preset: NPWP, PPN, DPP, Faktur Pajak, `Rp 1.250.000,00`).\n3. Deterministic checks in code: required fields, dates, line items add up, subtotal + tax = total, tax rate against the preset's rates (11%/12% PPN for Indonesia, 9% GST for Singapore, ...), tax ID format, conversion to the base currency.\n4. Postgres `ap_invoices` rejects duplicates (same vendor + invoice number).\n5. New invoices go through a loop, one at a time. Those at or above the approval threshold wait for **finance approval in Telegram** from named approvers; smaller ones are auto-approved.\n6. Every outcome lands in the AP register or the review sheet. Nothing is paid by this workflow.\n\nDocs: `docs/03-invoice-extraction.md`",
+        "content": "## Accounts payable inbox\nSuppliers email PDF invoices to a shared mailbox (for example `invoices@` or `ap@`).\n\n1. IMAP picks up unread mail; each PDF attachment becomes one item.\n2. PDF text → **Information Extractor** with a JSON schema (vendor, tax ID, invoice number, dates, currency, tax, total, line items). The prompt adds the local conventions from the region preset (tax ID formats, reverse charge, \"inc. GST\" totals, local number notation).\n3. Deterministic checks in code: required fields, dates, line items add up, subtotal + tax = total, tax rate against the preset's rates (or the `tax_rates` set in Config), tax ID format, conversion to the base currency.\n4. Postgres `ap_invoices` rejects duplicates (same vendor + invoice number).\n5. New invoices go through a loop, one at a time. Those at or above the approval threshold wait for **finance approval in Telegram** from named approvers; smaller ones are auto-approved.\n6. Every outcome lands in the AP register or the review sheet. Nothing is paid by this workflow.\n\nDocs: `docs/03-invoice-extraction.md`",
         "height": 540,
         "width": 500,
         "color": 5
       },
-      "id": "67f97b32-5ea7-4774-a70f-bd547c5444bc",
+      "id": "ffee2eaf-eeb8-40f8-a63a-32aa9b7040a2",
       "name": "Note: Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -27,7 +27,7 @@
           "customEmailConfig": "[\"UNSEEN\"]"
         }
       },
-      "id": "9211eeb4-8c96-4b88-a7d2-8b81f1adc257",
+      "id": "1f8962c9-253c-4395-ae35-be2419efe115",
       "name": "Invoices Mailbox",
       "type": "n8n-nodes-base.emailReadImap",
       "typeVersion": 2,
@@ -48,7 +48,7 @@
             {
               "id": "2e4fc5ed-3284-416c-a2ca-b12accd519e7",
               "name": "region",
-              "value": "ID",
+              "value": "INTL",
               "type": "string"
             },
             {
@@ -98,7 +98,7 @@
         "options": {},
         "includeOtherFields": true
       },
-      "id": "c232a93b-f00c-46c7-a5da-9bf94325d7c1",
+      "id": "3e641eda-76ac-4981-a8a5-27e071d5434e",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -109,9 +109,9 @@
     },
     {
       "parameters": {
-        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+        "jsCode": "// <region-lib: PRESETS REPLY_TEXTS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"INTL\": {\n    \"region_name\": \"international (no specific country)\",\n    \"currency\": \"USD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-US\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"UTC\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT/GST\",\n    \"tax_rates\": [],\n    \"tax_id_name\": \"tax ID\",\n    \"tax_id_pattern\": \"\",\n    \"approval_threshold\": 2000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"USD\": 1,\n      \"EUR\": 1.16,\n      \"GBP\": 1.35,\n      \"SGD\": 0.77,\n      \"AUD\": 0.65,\n      \"AED\": 0.2723,\n      \"IDR\": 0.000061\n    },\n    \"invoice_hints\": \"Documents may be in any language. Read the supplier tax registration number (VAT ID, GST number or similar) if one is printed.\"\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\"\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\"\n  }\n};\n\nconst REPLY_TEXTS = {\n  \"English\": {\n    \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n    \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n  },\n  \"Bahasa Indonesia\": {\n    \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda.\",\n    \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan segera membalas pesan Anda.\"\n  },\n  \"Arabic\": {\n    \"text_only\": \"شكراً لك! يمكنني قراءة الرسائل النصية فقط حالياً، يرجى كتابة سؤالك.\",\n    \"agent_unavailable\": \"عذراً، حدث خطأ لدينا. سيرد عليك فريقنا قريباً.\"\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'INTL').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  settings.reply_texts = REPLY_TEXTS[settings.customer_language] ?? REPLY_TEXTS.English;\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
       },
-      "id": "6678b33b-ef89-47d9-a701-4cf69c94bd54",
+      "id": "358af8e2-7b98-4fd5-a63d-05372c14b8d5",
       "name": "Settings",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -124,7 +124,7 @@
       "parameters": {
         "jsCode": "const out = [];\nfor (const item of $input.all()) {\n  const pdfKeys = Object.keys(item.binary ?? {}).filter((k) => item.binary[k].mimeType === 'application/pdf' || /\\.pdf$/i.test(item.binary[k].fileName ?? ''));\n  const meta = { from: item.json.from, subject: item.json.subject, received_at: item.json.date, message_id: item.json.messageId ?? item.json['message-id'] ?? null };\n  if (pdfKeys.length === 0) {\n    out.push({ json: { ...meta, has_pdf: false } });\n    continue;\n  }\n  for (const key of pdfKeys) {\n    out.push({ json: { ...meta, has_pdf: true, file_name: item.binary[key].fileName }, binary: { data: item.binary[key] } });\n  }\n}\nreturn out;"
       },
-      "id": "4c72c11a-b32e-42d6-ae0e-c2b7c98ef5a7",
+      "id": "84ca25c7-88ef-4542-a8c2-94b1aabbc235",
       "name": "Split PDF Attachments",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -159,7 +159,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "2799750d-1cdf-4ea3-acf2-66bb59a5d5fc",
+      "id": "b3849f77-a963-4ef7-ab92-4dc8ee9403f9",
       "name": "Has PDF?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -170,7 +170,7 @@
     },
     {
       "parameters": {},
-      "id": "6c364e06-9514-48a7-ae28-05c652ed2d71",
+      "id": "0d2f793b-9988-4cfb-a259-52c9f59e5e79",
       "name": "Ignore: No PDF",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
@@ -186,7 +186,7 @@
         "width": 700,
         "color": 7
       },
-      "id": "4d3e7158-b9e8-48a9-a575-4388ed054fb9",
+      "id": "d1aa84f2-67a0-4a20-a8dd-3e41fc983457",
       "name": "Note: Extract",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -201,7 +201,7 @@
         "binaryPropertyName": "data",
         "options": {}
       },
-      "id": "1d2b1082-4fd2-4ed8-a374-c660845b3485",
+      "id": "bca8ee3e-7608-4e89-a34a-ae528fa1eae0",
       "name": "Extract PDF Text",
       "type": "n8n-nodes-base.extractFromFile",
       "typeVersion": 1,
@@ -215,12 +215,12 @@
       "parameters": {
         "text": "=File: {{ $('Split PDF Attachments').item.json.file_name }}\nEmail subject: {{ $('Split PDF Attachments').item.json.subject }}\n\n{{ $json.text }}",
         "schemaType": "manual",
-        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"invoice\",\n        \"receipt\",\n        \"quotation\",\n        \"other\"\n      ]\n    },\n    \"vendor_name\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"vendor_tax_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Supplier tax registration number as printed (NPWP, GST no., TRN, ABN, VAT ID)\"\n    },\n    \"invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"tax_invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Separate tax invoice serial if printed (e.g. Faktur Pajak number)\"\n    },\n    \"invoice_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO 4217 code, e.g. IDR, SGD, AED, AUD, EUR, USD\"\n    },\n    \"subtotal\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"Amount before tax\"\n    },\n    \"tax_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"VAT / GST / PPN amount\"\n    },\n    \"total_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"bank_account\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Bank name and account number or IBAN for payment\"\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"unit_price\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"amount\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"amount\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"document_type\",\n    \"vendor_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"currency\",\n    \"total_amount\",\n    \"line_items\"\n  ]\n}",
+        "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"document_type\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"invoice\",\n        \"receipt\",\n        \"quotation\",\n        \"other\"\n      ]\n    },\n    \"vendor_name\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"vendor_tax_id\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Supplier tax registration number as printed (VAT ID, GST number, ABN, TRN, NPWP, ...)\"\n    },\n    \"invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ]\n    },\n    \"tax_invoice_number\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Separate tax invoice serial number, if printed\"\n    },\n    \"invoice_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"due_date\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"YYYY-MM-DD\"\n    },\n    \"currency\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"ISO 4217 code, e.g. USD, EUR, SGD, AED, AUD\"\n    },\n    \"subtotal\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"Amount before tax\"\n    },\n    \"tax_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ],\n      \"description\": \"VAT / GST / sales tax amount\"\n    },\n    \"total_amount\": {\n      \"type\": [\n        \"number\",\n        \"null\"\n      ]\n    },\n    \"bank_account\": {\n      \"type\": [\n        \"string\",\n        \"null\"\n      ],\n      \"description\": \"Bank name and account number or IBAN for payment\"\n    },\n    \"line_items\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"object\",\n        \"properties\": {\n          \"description\": {\n            \"type\": \"string\"\n          },\n          \"quantity\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"unit_price\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          },\n          \"amount\": {\n            \"type\": [\n              \"number\",\n              \"null\"\n            ]\n          }\n        },\n        \"required\": [\n          \"description\",\n          \"amount\"\n        ]\n      }\n    }\n  },\n  \"required\": [\n    \"document_type\",\n    \"vendor_name\",\n    \"invoice_number\",\n    \"invoice_date\",\n    \"currency\",\n    \"total_amount\",\n    \"line_items\"\n  ]\n}",
         "options": {
-          "systemPromptTemplate": "=You extract data from supplier invoices and receipts received by a small business in {{ $('Settings').first().json.region_name }}.\n\nRules:\n- Return null for any field that is not printed on the document. Never guess or calculate a missing value.\n- Amounts are plain numbers with \".\" as the decimal point, whatever notation the document uses.\n- Dates as YYYY-MM-DD.\n- document_type is \"quotation\" for a quote or price offer and \"other\" for anything that is not a bill.\n\nLocal conventions: {{ $('Settings').first().json.invoice_hints }}"
+          "systemPromptTemplate": "=You extract data from supplier invoices and receipts received by a small business (market: {{ $('Settings').first().json.region_name }}).\n\nRules:\n- Return null for any field that is not printed on the document. Never guess or calculate a missing value.\n- Amounts are plain numbers with \".\" as the decimal point, whatever notation the document uses.\n- Dates as YYYY-MM-DD.\n- document_type is \"quotation\" for a quote or price offer and \"other\" for anything that is not a bill.\n\nLocal conventions: {{ $('Settings').first().json.invoice_hints }}"
         }
       },
-      "id": "0f1fad3a-95f2-4c7d-a1dd-010abfabe04f",
+      "id": "7b4b13e1-e9b8-4e52-ac01-24a83b5bbb0c",
       "name": "Extract Invoice Fields",
       "type": "@n8n/n8n-nodes-langchain.informationExtractor",
       "typeVersion": 1,
@@ -245,7 +245,7 @@
           "temperature": 0
         }
       },
-      "id": "d9d7cef4-4a41-4eaa-a7f1-bfb0aa08412b",
+      "id": "3814567c-20a2-4d5e-a878-190cbd1f1709",
       "name": "OpenAI Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
@@ -263,7 +263,7 @@
       "parameters": {
         "jsCode": "// <region-lib: convertToBase formatMoney>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nfunction convertToBase(value, currency, settings) {\n  const rate = settings.fx_rates[String(currency || '').toUpperCase()];\n  if (typeof value !== 'number' || !Number.isFinite(value) || !rate) return null;\n  return Math.round(value * rate * 100) / 100;\n}\n\nfunction formatMoney(value, settings, currency) {\n  if (value === null || value === undefined || !Number.isFinite(Number(value))) return 'n/a';\n  const code = String(currency || settings.currency).toUpperCase();\n  const decimals = code === settings.currency ? settings.currency_decimals : 2;\n  return new Intl.NumberFormat(settings.locale, {\n    style: 'currency',\n    currency: code,\n    currencyDisplay: settings.currency_display || 'symbol',\n    minimumFractionDigits: decimals,\n    maximumFractionDigits: decimals,\n  }).format(Number(value));\n}\n// </region-lib>\n\nconst settings = $('Settings').first().json;\nconst taxIdPattern = settings.tax_id_pattern ? new RegExp(settings.tax_id_pattern) : null;\n\nreturn $input.all().map((item, i) => {\n  const src = $('Split PDF Attachments').itemMatching(i)?.json ?? {};\n  const x = item.json.output ?? {};\n  const issues = [];\n  const warnings = [];\n  const isDate = (s) => typeof s === 'string' && /^\\d{4}-\\d{2}-\\d{2}$/.test(s) && !Number.isNaN(Date.parse(s));\n  const currency = String(x.currency || settings.currency).toUpperCase();\n  const toBase = (v) => convertToBase(v, currency, settings);\n\n  if (x.document_type !== 'invoice' && x.document_type !== 'receipt') issues.push('not an invoice or receipt (' + x.document_type + ')');\n  if (!x.vendor_name) issues.push('vendor name missing');\n  if (!x.invoice_number) issues.push('invoice number missing');\n  if (!isDate(x.invoice_date)) issues.push('invoice date missing or not YYYY-MM-DD');\n  if (x.due_date && !isDate(x.due_date)) issues.push('due date is not a valid date');\n  if (typeof x.total_amount !== 'number' || x.total_amount <= 0) issues.push('total amount missing');\n  if (!settings.fx_rates[currency]) issues.push('no exchange rate for ' + currency + '; add it to fx_rates in Config');\n\n  // Arithmetic is compared in the base currency so one tolerance works for every invoice currency.\n  const lineSum = (x.line_items ?? []).reduce((s, li) => s + (Number(li.amount) || 0), 0);\n  if (typeof x.subtotal === 'number' && lineSum > 0 && Math.abs(toBase(lineSum) - toBase(x.subtotal)) > settings.amount_tolerance) {\n    issues.push('line items (' + lineSum + ') do not add up to subtotal (' + x.subtotal + ')');\n  }\n  if (typeof x.subtotal === 'number' && typeof x.total_amount === 'number' && Math.abs(toBase(x.subtotal + (x.tax_amount ?? 0)) - toBase(x.total_amount)) > settings.amount_tolerance) {\n    issues.push('subtotal + ' + settings.tax_name + ' does not equal total');\n  }\n  // Rate check only for domestic invoices; foreign suppliers usually charge no local tax.\n  if (currency === settings.currency && x.subtotal > 0 && x.tax_amount > 0 && settings.tax_rates.length) {\n    const rate = x.tax_amount / x.subtotal;\n    if (!settings.tax_rates.some((r) => Math.abs(rate - r) < 0.005)) {\n      warnings.push(settings.tax_name + ' rate is ' + (rate * 100).toFixed(1) + '%, expected ' + settings.tax_rates.map((r) => +(r * 100).toFixed(1) + '%').join(' or '));\n    }\n  }\n  const taxId = String(x.vendor_tax_id ?? '').toUpperCase().replace(/[^0-9A-Z]/g, '');\n  if (taxId && taxIdPattern && !taxIdPattern.test(taxId)) warnings.push(settings.tax_id_name + ' \"' + x.vendor_tax_id + '\" does not look valid');\n\n  const totalBase = toBase(x.total_amount);\n  return {\n    json: {\n      valid: issues.length === 0,\n      issues: issues.join('; '),\n      warnings: warnings.join('; '),\n      dedupe_key: [taxId || String(x.vendor_name ?? '').toLowerCase().replace(/[^a-z0-9]/g, ''), String(x.invoice_number ?? '').toUpperCase().replace(/\\s/g, '')].join('|'),\n      vendor_name: x.vendor_name,\n      vendor_tax_id: taxId || null,\n      invoice_number: x.invoice_number,\n      tax_invoice_number: x.tax_invoice_number ?? null,\n      invoice_date: x.invoice_date,\n      due_date: x.due_date ?? null,\n      currency,\n      subtotal: x.subtotal ?? null,\n      tax_amount: x.tax_amount ?? null,\n      total_amount: x.total_amount ?? null,\n      total_base: totalBase,\n      base_currency: settings.currency,\n      total_display: formatMoney(x.total_amount, settings, currency),\n      total_base_display: formatMoney(totalBase, settings),\n      bank_account: x.bank_account ?? null,\n      line_item_count: (x.line_items ?? []).length,\n      file_name: src.file_name,\n      email_from: src.from,\n      email_subject: src.subject,\n    },\n    pairedItem: { item: i },\n  };\n});"
       },
-      "id": "538934e1-cdb2-4763-a65c-a6b732187703",
+      "id": "f31caccf-5477-4b0e-a178-bbe6ec0dad80",
       "name": "Validate Invoice",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -298,7 +298,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "884fe6e8-c76a-4eb0-add2-fafa8dcdbe38",
+      "id": "22188aab-8d59-4389-a695-a0ebfd189173",
       "name": "Valid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -314,7 +314,7 @@
         "width": 1960,
         "color": 7
       },
-      "id": "a4dc597e-8042-4d06-a10d-90520cb326db",
+      "id": "67fb3fc4-1707-4a37-ad74-4d52c24ec8cb",
       "name": "Note: Register",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -331,7 +331,7 @@
           "queryReplacement": "={{ [ $json.dedupe_key, $json.vendor_name, $json.vendor_tax_id ?? null, $json.invoice_number, $json.invoice_date, $json.due_date ?? null, $json.currency, $json.total_amount, $json.total_base, $json.base_currency, $json.file_name ?? null, $json.email_from ?? null ] }}"
         }
       },
-      "id": "2fe584f9-15fa-4f82-a1b2-dc4b9abab8d1",
+      "id": "c374ee26-9411-4ed4-aa5a-4f3e4d880c37",
       "name": "Register Invoice",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -374,7 +374,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "01a8d365-5774-4c12-a278-a496f3d22e2c",
+      "id": "ac54cc30-186f-4b6a-a11b-0234445987f1",
       "name": "New Invoice?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -392,7 +392,7 @@
           "disable_notification": true
         }
       },
-      "id": "becf25cf-2163-48f0-ac90-55aaf83027cb",
+      "id": "94d3d778-d7a5-4725-adfb-a5bb415771f0",
       "name": "Telegram: Duplicate",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -413,7 +413,7 @@
       "parameters": {
         "options": {}
       },
-      "id": "2a756966-904f-4bf0-a839-539d55175158",
+      "id": "f1c9b5f5-4c83-430d-a92b-5af8743202d0",
       "name": "One Invoice at a Time",
       "type": "n8n-nodes-base.splitInBatches",
       "typeVersion": 3,
@@ -447,7 +447,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "1e7ee0cf-888f-4a0e-afdb-6a62c062acd5",
+      "id": "791278d5-4e16-4bb3-a2ca-ddc7927c68ee",
       "name": "Needs Approval?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -482,7 +482,7 @@
           }
         }
       },
-      "id": "d340bbc0-a655-405b-a0cd-2d2e44b2abaa",
+      "id": "82de79cf-4161-4d33-a035-5384ff8b8fb8",
       "name": "Ask Finance Approval",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -522,7 +522,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "222792bb-da9d-4b8e-a955-b772de6c178b",
+      "id": "aad7c4e6-5876-48cb-a8fb-90630673afdf",
       "name": "Approved?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -557,7 +557,7 @@
         },
         "options": {}
       },
-      "id": "ef7b2a03-7d76-4632-a2b4-a6271618196f",
+      "id": "866c357a-761a-492f-a704-b8dde10880fb",
       "name": "Status: Approved",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -592,7 +592,7 @@
         },
         "options": {}
       },
-      "id": "cdc0d84f-6630-4efa-ab58-7944811685b9",
+      "id": "126202d3-0bc2-4891-a26d-9d38717be741",
       "name": "Status: Rejected",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -627,7 +627,7 @@
         },
         "options": {}
       },
-      "id": "a934bb2e-fc78-4b2b-a0be-b9145e8426bd",
+      "id": "248c9998-bd2c-4e39-a118-b4107c557c98",
       "name": "Status: Auto-approved",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -644,7 +644,7 @@
           "queryReplacement": "={{ [ $json.invoice_id, $json.status, $json.decided_by ] }}"
         }
       },
-      "id": "74bff427-c3e8-420e-af4c-072280da41da",
+      "id": "19f0a238-5abf-4c63-aac9-8f294b152275",
       "name": "Update Status",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -874,7 +874,7 @@
         },
         "options": {}
       },
-      "id": "ea4faf6d-473a-4b31-a5c2-3d2bbeeaacd5",
+      "id": "86b4b1be-47e7-42a7-aa3d-e7168d318068",
       "name": "Append to AP Register",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -899,7 +899,7 @@
         "width": 760,
         "color": 3
       },
-      "id": "7377fd55-4104-4cb2-a069-66f9b416c5df",
+      "id": "6621ee7e-312c-47d5-a468-33b3574c4a7b",
       "name": "Note: Review",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -964,7 +964,7 @@
         },
         "options": {}
       },
-      "id": "801894e7-00bd-49f0-a0b1-e4c2d3559977",
+      "id": "ae145793-45ca-4185-a426-ebe353cb1568",
       "name": "Review Row: Failed Checks",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -1029,7 +1029,7 @@
         },
         "options": {}
       },
-      "id": "0e0d6621-fa46-4c35-aeba-a3ff5929569d",
+      "id": "45032112-eb1b-4cae-a687-fb2368372afe",
       "name": "Review Row: Extraction Error",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -1059,7 +1059,7 @@
         },
         "options": {}
       },
-      "id": "ead52e0c-98ee-4832-a8a2-e1956511a859",
+      "id": "523b688f-a5a2-49df-a8e8-f067221cbf8d",
       "name": "Append to Needs Review",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -1085,7 +1085,7 @@
           "appendAttribution": false
         }
       },
-      "id": "8b04f663-7de5-40d5-a399-2d6c49a3fa9a",
+      "id": "1a1096c7-9c99-47ef-a0d4-bfe39cc06d93",
       "name": "Telegram: Needs Review",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,

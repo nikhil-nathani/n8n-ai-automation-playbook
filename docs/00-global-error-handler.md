@@ -23,7 +23,7 @@ The other workflows handle the errors they expect (LLM timeouts, a bad PDF, a Sh
 1. Import the file (Workflows > Import from file).
 2. In **Build Alert**, replace `REPLACE_WITH_OPS_TELEGRAM_CHAT_ID`. To get a group's chat ID, add the bot to the group, send a message and open `https://api.telegram.org/bot<token>/getUpdates`.
 3. Attach the *Telegram bot* credential to **Alert Ops on Telegram**.
-4. In each other workflow: *Settings > Error workflow > 00 - Global Error Handler*.
+4. In each other workflow: *Settings > Error workflow > Backroom 00 - Global Error Handler*.
 
 There is no need to activate it. n8n runs error workflows on demand.
 

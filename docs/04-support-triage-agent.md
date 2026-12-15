@@ -27,11 +27,11 @@ Most support chats for a small online store are "where is my order?" questions t
   - `create_ticket`: inserts into `support_tickets` with category, priority and an English summary for staff, and returns the ticket reference for the customer. Category and priority are lower-cased in SQL, so "Refund" from the model doesn't break the `CHECK` constraint.
   - `notify_staff`: posts a handoff note to the customer service Telegram group.
 - Postgres chat memory is keyed by the chat session ID and keeps the last 10 exchanges. Unlike the in-process window buffer, it survives restarts and works when queue-mode workers handle different messages of the same conversation.
-- Replies follow the customer's language. When it isn't clear, the agent uses `customer_language` from the region preset (Bahasa Indonesia for ID, English otherwise). Order dates are shown in the preset's time zone, and the holding reply comes from the preset's `reply_texts`.
+- Replies follow the customer's language. When it isn't clear, the agent uses `customer_language` from the region preset (English unless the preset or Config says otherwise). Order dates are shown in the preset's time zone, and the holding reply comes from the preset's `reply_texts`.
 
 ## Where the human stays in the loop
 
-The agent can't approve refunds, cancellations, address changes or compensation. The system prompt makes it open a high-priority ticket, alert staff and tell the customer that a person will confirm within one working day, without promising an outcome. Legal threats, suspected fraud and very angry customers become urgent tickets. Store policy (return window, refund timing, delivery times) is the `store_policy` field in Config and is inserted into the prompt, so answers stay consistent and each business writes its own. The shipped text is the Indonesian example; move it into a RAG tool like workflow 06 once it outgrows a paragraph.
+The agent can't approve refunds, cancellations, address changes or compensation. The system prompt makes it open a high-priority ticket, alert staff and tell the customer that a person will confirm within one working day, without promising an outcome. Legal threats, suspected fraud and very angry customers become urgent tickets. Store policy (return window, refund timing, delivery times) is the `store_policy` field in Config and is inserted into the prompt, so answers stay consistent and each business writes its own. The shipped text is a generic example; move it into a RAG tool like workflow 06 once it outgrows a paragraph.
 
 ## Failure handling
 
@@ -52,8 +52,8 @@ Chat Trigger, Edit Fields (Set), AI Agent, Anthropic Chat Model, Postgres Chat M
 
 ## Setup
 
-1. Import, attach credentials and set `region`, `cs_chat_id` and `store_policy` in **Config**. The chat widget's greeting and subtitle are set on the Chat Trigger node (bilingual Indonesian/English by default) because a trigger can't read Config.
-2. Activate, open the Chat Trigger's public URL and try: *"Halo, pesanan ORD-10022 sudah sampai mana? Email saya budi@example.com"* (demo data from `db/init/02-demo-data.sql`).
+1. Import, attach credentials and set `region`, `cs_chat_id` and `store_policy` in **Config**. The chat widget's greeting and subtitle are set on the Chat Trigger node, in English, because a trigger can't read Config. Translate them there if your customers use another language.
+2. Activate, open the Chat Trigger's public URL and try: *"Hi, where is my order ORD-10022? My email is daniel@example.com"* (demo data from `db/init/02-demo-data.sql`).
 3. Try the guardrails: ask for a refund on ORD-10024, then ask about an order with the wrong email.
 4. To embed on a website, follow the `@n8n/chat` instructions on the Chat Trigger node and restrict *Allowed Origins (CORS)* to your domain.
 

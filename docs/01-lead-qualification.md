@@ -27,7 +27,7 @@ Inquiries arrive from the website form, landing pages and marketplace forwarders
 ## How it works
 
 1. **Intake.** The site's backend (not the browser) POSTs JSON to `/webhook/lead-intake` with a shared header secret. The header is checked by the *Lead webhook header auth* credential.
-2. **Normalise before spending tokens.** A Code node cleans the fields and applies the region preset (see [region-presets.md](region-presets.md)). Phone numbers become E.164: with the Indonesia preset, `0812...` and `62812...` become `+62812...`; with Singapore, `9123 4567` becomes `+6591234567`. Free-text budgets are parsed with the local notation and converted to the preset currency: `Rp 5.000.000`, `5jt`, `10 juta`, `1,5 M` (miliar) for Indonesia; `SGD 5,000`, `12k` for Singapore; `5.000,00 €` for the EU; a budget in another currency such as `USD 2000` is converted with the preset's `fx_rates`. A hidden `website` honeypot field catches most form bots. Junk is rejected here with a 422 and never reaches the LLM.
+2. **Normalise before spending tokens.** A Code node cleans the fields and applies the region preset (see [region-presets.md](region-presets.md)). Phone numbers become E.164. Numbers that already carry a country code are kept, and local numbers get the default country: set `phone_country_code` on the default preset (with `44`, `07700 900123` becomes `+447700900123`), or use a country preset (Singapore turns `9123 4567` into `+6591234567`). Free-text budgets are parsed with the local notation and converted to the base currency: `12k`, `USD 20,000` and `EUR 5.000,50` work everywhere, and country presets add their own shorthand (the Indonesia preset reads `5jt` and `1,5 M`). A budget in another currency is converted with the preset's `fx_rates`. A hidden `website` honeypot field catches most form bots. Junk is rejected here with a 422 and never reaches the LLM.
 3. **Answer fast.** Valid submissions get `202` right away. Scoring happens after the HTTP response, so the form never waits on an LLM call.
 4. **Score.** A Basic LLM Chain with Claude Haiku 5.5 and a Structured Output Parser returns `score`, `tier`, `detected_language`, `intent`, `reasons`, `next_step`. The prompt names the region, expects leads in the customer language, English or a mix, and writes the reasons in `staff_language` (English unless Config says otherwise). The rubric is explicit (fit 0-50, intent 0-50), and job applications or vendor pitches are always cold. Haiku is enough here: the output is one short JSON object per lead, and a larger model costs more without changing the tier.
 5. **Persist.** Postgres `leads` is the system of record. `contact_key` is a generated column (`COALESCE(lower(email), phone)`), so the same person submitting twice updates one row. A web lead without an email is keyed by phone, so if that person later writes on WhatsApp (workflow 06) the two merge. A web lead with an email does not merge with their WhatsApp lead, because the keys differ. Google Sheets gets a copy for the sales admin.
@@ -66,12 +66,12 @@ Webhook, Edit Fields (Set), Code, If, Respond to Webhook, Basic LLM Chain, Anthr
 ```bash
 curl -X POST https://n8n.example.com/webhook/lead-intake \
   -H "X-Lead-Token: $LEAD_TOKEN" -H "Content-Type: application/json" \
-  -d '{"name":"Rina","email":"rina@distributor.co.id","company":"PT Maju Bersama","role":"Head of Operations",
-       "city":"Surabaya","budget":"20-30jt","message":"Kami butuh otomatisasi rekap order dari WhatsApp ke Excel, 3 cabang. Bisa demo minggu depan?",
+  -d '{"name":"Sofia Lindgren","email":"sofia@harborpine.example","company":"Harbor & Pine Supplies","role":"Head of Operations",
+       "city":"Rotterdam","budget":"20-30k","message":"We copy WhatsApp orders into spreadsheets by hand across 3 branches. Could we see a demo next week?",
        "source":"website","website":""}'
 ```
 
-Expected: `202 {"ok":true}`, a row in `leads` with `budget = 20000000`, `budget_currency = 'IDR'` and `scored_by = 'llm'`, and a Telegram message if the model rates it hot. If `scored_by` is `fallback`, open the execution and look at the error on *Qualify Lead (LLM)*.
+Expected: `202 {"ok":true}`, a row in `leads` with `budget = 20000` and `budget_currency = 'USD'` (default preset) and `scored_by = 'llm'`, and a Telegram message if the model rates it hot. If `scored_by` is `fallback`, open the execution and look at the error on *Qualify Lead (LLM)*.
 
 ## Limitations
 

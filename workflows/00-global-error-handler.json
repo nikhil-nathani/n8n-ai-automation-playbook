@@ -1,5 +1,5 @@
 {
-  "name": "00 - Global Error Handler",
+  "name": "Backroom 00 - Global Error Handler",
   "nodes": [
     {
       "parameters": {
@@ -8,7 +8,7 @@
         "width": 420,
         "color": 5
       },
-      "id": "b1b0096e-1ff4-436c-a815-69435570ce11",
+      "id": "6876e124-9637-446c-a52b-957c07d1effa",
       "name": "Note: Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -19,7 +19,7 @@
     },
     {
       "parameters": {},
-      "id": "cc92d7dc-dfb9-4aa8-a0ea-bffa425fad5f",
+      "id": "74e85d46-6985-4748-af0a-2958bc82bd62",
       "name": "Error Trigger",
       "type": "n8n-nodes-base.errorTrigger",
       "typeVersion": 1,
@@ -48,7 +48,7 @@
         },
         "options": {}
       },
-      "id": "692ac291-69eb-401b-aad3-97448fe732f5",
+      "id": "35144727-2a19-4aab-a553-f5e40a979591",
       "name": "Build Alert",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -66,7 +66,7 @@
           "disable_web_page_preview": true
         }
       },
-      "id": "1c0f78aa-6b1f-486b-a539-d372ffaff297",
+      "id": "588f05d6-e96d-446d-a62c-e750bc175e20",
       "name": "Alert Ops on Telegram",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -90,7 +90,7 @@
         "width": 420,
         "color": 7
       },
-      "id": "5b891dcf-c34d-4262-a39c-b10d59e4c7ef",
+      "id": "5579a1b2-d6e8-477c-aab1-024f4dfa0469",
       "name": "Note: Why trigger errors differ",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,

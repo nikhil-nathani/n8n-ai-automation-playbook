@@ -73,7 +73,7 @@ CREATE TABLE IF NOT EXISTS support_tickets (
 );
 CREATE INDEX IF NOT EXISTS support_tickets_status_idx ON support_tickets (status, created_at);
 
--- Supplier invoices (workflow 03). dedupe_key = tax ID (NPWP, GST no., TRN, ABN, VAT ID) or
+-- Supplier invoices (workflow 03). dedupe_key = supplier tax ID (VAT ID, GST no., ABN, TRN, NPWP, ...) or
 -- normalised vendor name, plus invoice number. total_base is total_amount converted to base_currency.
 CREATE TABLE IF NOT EXISTS ap_invoices (
   id              bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,

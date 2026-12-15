@@ -1,14 +1,14 @@
 {
-  "name": "06 - WhatsApp Front Desk (RAG + Lead Capture)",
+  "name": "Backroom 06 - WhatsApp Front Desk (RAG + Lead Capture)",
   "nodes": [
     {
       "parameters": {
-        "content": "## WhatsApp front desk\nFor many small businesses, especially in Southeast Asia, WhatsApp is the main sales and support channel. This workflow answers the business number through the **WhatsApp Cloud API**:\n\n- FAQ answers come from a **PGVector** knowledge base built from a Google Sheet the team already maintains.\n- Purchase intent is saved as a lead in Postgres (same `leads` table as workflow 01), and sales gets pinged on Telegram.\n- Anything else goes to a human via Telegram.\n\nTwo flows on one canvas: **re-index** (top, run manually after editing the FAQ sheet) and **live chat** (bottom).\n\nDocs: `docs/06-whatsapp-faq-rag-bot.md`",
+        "content": "## WhatsApp front desk\nFor many small businesses WhatsApp is the main sales and support channel. This workflow answers the business number through the **WhatsApp Cloud API**:\n\n- FAQ answers come from a **PGVector** knowledge base built from a Google Sheet the team already maintains.\n- Purchase intent is saved as a lead in Postgres (same `leads` table as workflow 01), and sales gets pinged on Telegram.\n- Anything else goes to a human via Telegram.\n\nTwo flows on one canvas: **re-index** (top, run manually after editing the FAQ sheet) and **live chat** (bottom).\n\nDocs: `docs/06-whatsapp-faq-rag-bot.md`",
         "height": 460,
         "width": 520,
         "color": 5
       },
-      "id": "53ecd83e-e487-489c-ace5-49c1c9953c11",
+      "id": "90f26af5-ba1d-4049-a475-69828e5fb0e8",
       "name": "Note: Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -24,7 +24,7 @@
         "width": 1600,
         "color": 7
       },
-      "id": "98dfebe3-07bb-4435-a79f-2bfb753f4d51",
+      "id": "871009ce-ec53-43d4-a9af-314f3ff7b262",
       "name": "Note: Ingest",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -35,7 +35,7 @@
     },
     {
       "parameters": {},
-      "id": "51560dbf-66d1-4c55-aa75-879c3d02971d",
+      "id": "451cf826-d2dd-495b-abda-1360db656bf7",
       "name": "Run Re-index",
       "type": "n8n-nodes-base.manualTrigger",
       "typeVersion": 1,
@@ -58,7 +58,7 @@
         },
         "options": {}
       },
-      "id": "4f8b3986-e7e7-479f-a196-21272d075842",
+      "id": "cc0521fa-0baa-4749-af84-3bcdd22f9478",
       "name": "Re-index Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -73,7 +73,7 @@
         "query": "DO $$ BEGIN IF to_regclass('public.faq_vectors') IS NOT NULL THEN TRUNCATE public.faq_vectors; END IF; END $$;",
         "options": {}
       },
-      "id": "f03ff9f4-13ed-4eba-aaff-2fe55d4188ff",
+      "id": "87d205c4-01ef-4838-ac74-bf622215f114",
       "name": "Reset Vector Table",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -102,7 +102,7 @@
         },
         "options": {}
       },
-      "id": "7d870f86-4322-4afc-aaf4-b99c890cd447",
+      "id": "91287a00-d4eb-43bd-a6b3-56c03c35ab34",
       "name": "Read FAQ Sheet",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -124,7 +124,7 @@
       "parameters": {
         "jsCode": "return $input.all()\n  .filter((i) => i.json.question && i.json.answer)\n  .map((i) => ({ json: { text: 'Q: ' + String(i.json.question).trim() + '\\nA: ' + String(i.json.answer).trim(), topic: i.json.topic ?? '', language: i.json.language ?? '' } }));"
       },
-      "id": "9a428edd-58c5-47c9-a05b-9aab7f63d1c5",
+      "id": "1bf551a1-ae45-40b4-a745-7be5a65a70e3",
       "name": "Build FAQ Documents",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -139,7 +139,7 @@
         "tableName": "faq_vectors",
         "options": {}
       },
-      "id": "c70fe888-dd8b-498a-a6d7-cdf916daa76f",
+      "id": "cc6a2a99-93de-40fc-ab18-8cbf78da57cb",
       "name": "Insert into PGVector",
       "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
       "typeVersion": 1.1,
@@ -172,7 +172,7 @@
           }
         }
       },
-      "id": "3b04f46e-5b7b-4485-a191-4c67dc110412",
+      "id": "ebdd01f2-064c-455d-a062-b4132a525c9d",
       "name": "FAQ Document Loader",
       "type": "@n8n/n8n-nodes-langchain.documentDefaultDataLoader",
       "typeVersion": 1,
@@ -187,7 +187,7 @@
         "chunkOverlap": 100,
         "options": {}
       },
-      "id": "5d61aabb-1d9b-4636-afe0-4a41e40f2d34",
+      "id": "eedcaff8-d963-4f73-af87-f449cf2b68b8",
       "name": "Text Splitter",
       "type": "@n8n/n8n-nodes-langchain.textSplitterRecursiveCharacterTextSplitter",
       "typeVersion": 1,
@@ -201,7 +201,7 @@
         "model": "text-embedding-3-small",
         "options": {}
       },
-      "id": "d3d1b52c-2010-4374-a2e2-d15617ba1acd",
+      "id": "518d474e-5682-462c-ad57-7c3d4926262b",
       "name": "Embeddings (index)",
       "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
       "typeVersion": 1.2,
@@ -222,7 +222,7 @@
         "width": 1800,
         "color": 7
       },
-      "id": "e03777e8-5422-4f8c-aa52-2c4bf5d7c075",
+      "id": "11603df5-7917-4afb-a34b-ed40fa00a1bb",
       "name": "Note: Receive",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -240,7 +240,7 @@
           "messageStatusUpdates": []
         }
       },
-      "id": "787cae65-9377-4bb6-acdd-c1b83a6ab766",
+      "id": "41d45c99-96fd-4c50-a53c-b7cdafe85a0e",
       "name": "WhatsApp Trigger",
       "type": "n8n-nodes-base.whatsAppTrigger",
       "typeVersion": 1,
@@ -262,7 +262,7 @@
             {
               "id": "cc7bbdf8-e2c9-4f0a-a707-8ff6b8c2f0bc",
               "name": "region",
-              "value": "ID",
+              "value": "INTL",
               "type": "string"
             },
             {
@@ -282,7 +282,7 @@
         "options": {},
         "includeOtherFields": true
       },
-      "id": "f310636e-1bfa-42d1-a653-a531b42a5aa4",
+      "id": "9c82d335-3b2b-45a4-ad13-3763c1254328",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -293,9 +293,9 @@
     },
     {
       "parameters": {
-        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+        "jsCode": "// <region-lib: PRESETS REPLY_TEXTS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"INTL\": {\n    \"region_name\": \"international (no specific country)\",\n    \"currency\": \"USD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-US\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"UTC\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT/GST\",\n    \"tax_rates\": [],\n    \"tax_id_name\": \"tax ID\",\n    \"tax_id_pattern\": \"\",\n    \"approval_threshold\": 2000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"USD\": 1,\n      \"EUR\": 1.16,\n      \"GBP\": 1.35,\n      \"SGD\": 0.77,\n      \"AUD\": 0.65,\n      \"AED\": 0.2723,\n      \"IDR\": 0.000061\n    },\n    \"invoice_hints\": \"Documents may be in any language. Read the supplier tax registration number (VAT ID, GST number or similar) if one is printed.\"\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\"\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\"\n  }\n};\n\nconst REPLY_TEXTS = {\n  \"English\": {\n    \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n    \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n  },\n  \"Bahasa Indonesia\": {\n    \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda.\",\n    \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan segera membalas pesan Anda.\"\n  },\n  \"Arabic\": {\n    \"text_only\": \"شكراً لك! يمكنني قراءة الرسائل النصية فقط حالياً، يرجى كتابة سؤالك.\",\n    \"agent_unavailable\": \"عذراً، حدث خطأ لدينا. سيرد عليك فريقنا قريباً.\"\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'INTL').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  settings.reply_texts = REPLY_TEXTS[settings.customer_language] ?? REPLY_TEXTS.English;\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
       },
-      "id": "d15e0191-77d3-474e-a22f-0b4165698258",
+      "id": "0b92bab5-a1d7-40b0-ae0b-fb646fc36657",
       "name": "Settings",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -330,7 +330,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "0e0c3f27-d1c5-4d89-abc5-872314779b77",
+      "id": "33707fd0-284d-4c4c-a296-a82621b73e40",
       "name": "Is Message?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -341,7 +341,7 @@
     },
     {
       "parameters": {},
-      "id": "4b9795f9-4b23-4fb2-a72c-60b69153dffb",
+      "id": "ad23fda1-8f78-4525-a49c-26c87c25fda1",
       "name": "Ignore Status Update",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,
@@ -358,7 +358,7 @@
           "queryReplacement": "={{ [ $json.messages[0].id, $json.contacts?.[0]?.wa_id ?? $json.messages[0].from ?? null ] }}"
         }
       },
-      "id": "112ea8bb-7166-4374-a717-69783ccc1031",
+      "id": "731fc2c2-618d-40fd-afa7-e828660954ad",
       "name": "Claim Message ID",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -401,7 +401,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "a153b73e-fe65-493b-a222-b43e64b523fc",
+      "id": "d3a7fd92-ec02-43db-ad0b-32b6dee6b082",
       "name": "First Delivery?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -435,7 +435,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "6f25d872-967f-4f36-a28e-607c9093e397",
+      "id": "f0163e42-0afb-4f3e-a3eb-6f961daa876f",
       "name": "Text Message?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -470,7 +470,7 @@
         },
         "options": {}
       },
-      "id": "68df8547-1e5d-44a1-a0d7-421c1806701e",
+      "id": "fd2a18a7-a5d4-476d-ad8e-c9a413a32c82",
       "name": "Extract Message",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -493,7 +493,7 @@
         },
         "options": {}
       },
-      "id": "c52b8e6c-122e-4856-a303-da82ff789a4e",
+      "id": "4ce06e36-24be-40e3-aa1e-5653731b1382",
       "name": "Unsupported Message Reply",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -509,7 +509,7 @@
         "width": 1260,
         "color": 7
       },
-      "id": "f4b55a1c-6026-4241-a375-927016c45927",
+      "id": "8cb502e1-26b0-4340-a254-587461d21abe",
       "name": "Note: Answer",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -523,12 +523,12 @@
         "promptType": "define",
         "text": "=Customer WhatsApp number: +{{ $json.wa_id }}\nWhatsApp profile name: {{ $json.profile_name || 'unknown' }}\n\nMessage:\n{{ $json.text }}",
         "options": {
-          "systemMessage": "=You are the WhatsApp front desk of a small business in {{ $('Settings').first().json.region_name }}. Reply in the customer's language; if you can't tell what it is, use {{ $('Settings').first().json.customer_language }}. Keep replies under 600 characters, plain text, friendly, no markdown.\n\nTools:\n- faq_knowledge_base: search the company FAQ (prices, products, opening hours, delivery areas, payment methods). Always search before answering a factual question.\n- capture_lead: when someone wants a quotation, a bulk/B2B order, a meeting or a callback, save their name, company and need. Ask for missing details first, at most two questions.\n- handoff_to_staff: when the customer asks for a human, is upset, or asks something the FAQ does not cover after one search.\n\nRules:\n- Answer facts only from faq_knowledge_base. If it has no answer, say so and offer a handoff. Never invent prices, stock or promotions.\n- You cannot give discounts, confirm orders or take payments. Those always go to staff via capture_lead or handoff_to_staff.\n- Never ask for OTP codes, passwords or card numbers.",
+          "systemMessage": "=You are the WhatsApp front desk of a small business (market: {{ $('Settings').first().json.region_name }}). Reply in the customer's language; if you can't tell what it is, use {{ $('Settings').first().json.customer_language }}. Keep replies under 600 characters, plain text, friendly, no markdown.\n\nTools:\n- faq_knowledge_base: search the company FAQ (prices, products, opening hours, delivery areas, payment methods). Always search before answering a factual question.\n- capture_lead: when someone wants a quotation, a bulk/B2B order, a meeting or a callback, save their name, company and need. Ask for missing details first, at most two questions.\n- handoff_to_staff: when the customer asks for a human, is upset, or asks something the FAQ does not cover after one search.\n\nRules:\n- Answer facts only from faq_knowledge_base. If it has no answer, say so and offer a handoff. Never invent prices, stock or promotions.\n- You cannot give discounts, confirm orders or take payments. Those always go to staff via capture_lead or handoff_to_staff.\n- Never ask for OTP codes, passwords or card numbers.",
           "maxIterations": 6,
           "enableStreaming": false
         }
       },
-      "id": "7889c684-2a09-4b02-a659-2c5cfcc7848a",
+      "id": "25303468-11c6-474e-ad9a-d927e9656c86",
       "name": "Front Desk Agent",
       "type": "@n8n/n8n-nodes-langchain.agent",
       "typeVersion": 3.1,
@@ -553,7 +553,7 @@
           "temperature": 0.3
         }
       },
-      "id": "ac98f201-25ac-429b-a94e-b7fe4226014a",
+      "id": "e627ee60-0a99-40d8-a0bd-1838bccc828c",
       "name": "OpenAI Chat Model",
       "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
       "typeVersion": 1.2,
@@ -574,7 +574,7 @@
         "tableName": "whatsapp_chat_histories",
         "contextWindowLength": 8
       },
-      "id": "08402781-b0af-4460-ad51-9fb311852fab",
+      "id": "27f0a620-a96b-476e-a51b-41de84b4b985",
       "name": "Conversation Memory",
       "type": "@n8n/n8n-nodes-langchain.memoryPostgresChat",
       "typeVersion": 1.3,
@@ -597,7 +597,7 @@
         "topK": 4,
         "options": {}
       },
-      "id": "15c28e74-cee5-4320-a534-7ac7bdee811e",
+      "id": "3456c9bb-774b-4f96-a3f5-b3e6202b55e8",
       "name": "faq_knowledge_base",
       "type": "@n8n/n8n-nodes-langchain.vectorStorePGVector",
       "typeVersion": 1.1,
@@ -616,7 +616,7 @@
         "model": "text-embedding-3-small",
         "options": {}
       },
-      "id": "09c5bb28-9927-4d90-adfb-8df7cc7c59ff",
+      "id": "fcaaf738-26a7-41f5-af3a-a13cc81a1b53",
       "name": "Embeddings (query)",
       "type": "@n8n/n8n-nodes-langchain.embeddingsOpenAi",
       "typeVersion": 1.2,
@@ -640,7 +640,7 @@
           "queryReplacement": "={{ [ '+' + $('Extract Message').first().json.wa_id, $fromAI('name', 'Customer name, or empty string', 'string'), $fromAI('company', 'Company name, or empty string', 'string'), $fromAI('need', 'What the customer wants, with quantities, location and timing if mentioned, in English', 'string') ] }}"
         }
       },
-      "id": "0c7ccdbc-0a9f-4297-a113-b30d9992ac19",
+      "id": "4a86b3b3-55b3-4311-ad0e-9d45b90686ea",
       "name": "capture_lead",
       "type": "n8n-nodes-base.postgresTool",
       "typeVersion": 2.5,
@@ -664,7 +664,7 @@
           "appendAttribution": false
         }
       },
-      "id": "725051c0-56a3-453e-a5f8-85f2e44c7fdf",
+      "id": "620a16d7-552d-4a88-aef0-95ce5a2f02d1",
       "name": "handoff_to_staff",
       "type": "n8n-nodes-base.telegramTool",
       "typeVersion": 1.2,
@@ -692,7 +692,7 @@
         },
         "options": {}
       },
-      "id": "efd86d15-e38c-4a20-aaba-4cf3d5527ea8",
+      "id": "b1055dc9-0d5a-4c84-ad24-1dc5accbc24e",
       "name": "Agent Failed Reply",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -709,7 +709,7 @@
         "textBody": "={{ $json.output }}",
         "additionalFields": {}
       },
-      "id": "74cb3152-2bf1-46a8-ab84-ccd6f668d2e5",
+      "id": "2bb5794c-836a-40e0-aaf1-fb7380fc723a",
       "name": "Reply on WhatsApp",
       "type": "n8n-nodes-base.whatsApp",
       "typeVersion": 1,

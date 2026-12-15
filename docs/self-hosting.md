@@ -1,6 +1,6 @@
 # Self-hosting and operations
 
-This is the runbook for the `docker-compose.yml` in this repo: a queue-mode n8n install with Postgres, Redis, one or more workers and an optional Caddy reverse proxy. It targets n8n 3.6.4, the stable release when it was written.
+This is the runbook for Backroom's `docker-compose.yml`: a queue-mode n8n install with Postgres, Redis, one or more workers and an optional Caddy reverse proxy. It targets n8n 3.6.4, the stable release when it was written.
 
 ```mermaid
 flowchart LR
@@ -25,6 +25,8 @@ docker compose ps          # postgres + redis should be "healthy", n8n "healthy"
 ```
 
 Open http://localhost:5678 and create the owner account. Then import the workflows (see the main README).
+
+The compose project is named `backroom`, so containers and volumes are prefixed with it (`backroom-n8n-1`, `backroom_postgres_data`), and every service carries the label `app=backroom`.
 
 What runs where:
 

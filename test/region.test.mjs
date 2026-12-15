@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { PRESETS, convertToBase, formatMoney, normalisePhone, parseAmount, resolveSettings } from '../lib/region.mjs';
+import { PRESETS, REPLY_TEXTS, convertToBase, formatMoney, normalisePhone, parseAmount, resolveSettings } from '../lib/region.mjs';
 import { syncCode } from '../scripts/sync-region-code.mjs';
 import { listWorkflowFiles } from '../scripts/validate-workflows.mjs';
 
@@ -29,8 +29,8 @@ const codeOf = (wf, name) => workflows[wf].nodes.find((n) => n.name === name).pa
 
 // ---------------------------------------------------------------- presets
 
-test('ships the five presets', () => {
-  assert.deepEqual(REGIONS, ['ID', 'SG', 'AE', 'AU', 'EU']);
+test('ships a neutral default and five country presets', () => {
+  assert.deepEqual(REGIONS, ['INTL', 'EU', 'SG', 'AE', 'AU', 'ID']);
 });
 
 for (const region of REGIONS) {
@@ -45,15 +45,27 @@ for (const region of REGIONS) {
     assert.ok(['.', ','].includes(p.decimal_separator));
     assert.equal(p.fx_rates[p.currency], 1, 'fx_rates must map the base currency to 1');
     assert.ok(Object.values(p.fx_rates).every((r) => r > 0));
-    assert.ok(p.tax_rates.length > 0 && p.tax_rates.every((r) => r > 0 && r < 1), 'tax rates are fractions');
-    assert.doesNotThrow(() => new RegExp(p.tax_id_pattern));
+    assert.ok(p.tax_rates.every((r) => r > 0 && r < 1), 'tax rates are fractions');
+    if (region !== 'INTL') assert.ok(p.tax_rates.length > 0, 'country presets carry their tax rates');
+    if (p.tax_id_pattern) assert.doesNotThrow(() => new RegExp(p.tax_id_pattern));
     assert.doesNotThrow(() => new Intl.DateTimeFormat('en', { timeZone: p.timezone }));
     assert.equal(Intl.NumberFormat.supportedLocalesOf([p.locale]).length, 1, `locale ${p.locale} not supported`);
     assert.ok(p.approval_threshold > 0 && p.amount_tolerance > 0);
     assert.ok(Object.values(p.amount_units).every((m) => m >= 1000));
-    assert.ok(p.reply_texts.text_only && p.reply_texts.agent_unavailable);
   });
 }
+
+test('the default preset is neutral: English, USD, UTC, no country, tax rate left to Config', () => {
+  const p = PRESETS.INTL;
+  assert.equal(p.currency, 'USD');
+  assert.equal(p.timezone, 'UTC');
+  assert.equal(p.phone_country_code, '');
+  assert.equal(p.staff_language, 'English');
+  assert.equal(p.customer_language, 'English');
+  assert.deepEqual(p.tax_rates, []);
+  assert.equal(p.tax_id_pattern, '');
+  assert.deepEqual(p.amount_units, PRESETS.SG.amount_units, 'no Indonesian shorthand outside the ID preset');
+});
 
 test('presets carry the expected tax rules', () => {
   assert.deepEqual(PRESETS.ID.tax_rates, [0.11, 0.12]);
@@ -75,8 +87,9 @@ test('tax ID patterns accept real formats and reject junk', () => {
 
 // ---------------------------------------------------------------- resolveSettings
 
-test('resolveSettings defaults to Indonesia and rejects unknown regions', () => {
-  assert.equal(resolveSettings({}).region, 'ID');
+test('resolveSettings defaults to the neutral preset and rejects unknown regions', () => {
+  assert.equal(resolveSettings({}).region, 'INTL');
+  assert.equal(resolveSettings({ region: '' }).currency, 'USD');
   assert.equal(resolveSettings({ region: ' sg ' }).currency, 'SGD');
   assert.throws(() => resolveSettings({ region: 'XX' }), /Unknown region "XX"/);
 });
@@ -102,6 +115,15 @@ test('fx_rates override merges with the preset and keeps the base at 1', () => {
   assert.equal(PRESETS.ID.fx_rates.USD, 16300, 'override must not mutate the preset');
 });
 
+test('reply texts follow customer_language, with English as the fallback', () => {
+  assert.equal(resolveSettings({}).reply_texts, REPLY_TEXTS.English);
+  assert.equal(resolveSettings({ region: 'ID' }).reply_texts, REPLY_TEXTS['Bahasa Indonesia']);
+  assert.equal(resolveSettings({ region: 'INTL', customer_language: 'Bahasa Indonesia' }).reply_texts, REPLY_TEXTS['Bahasa Indonesia']);
+  assert.equal(resolveSettings({ region: 'AE', customer_language: 'Arabic' }).reply_texts, REPLY_TEXTS.Arabic);
+  assert.equal(resolveSettings({ region: 'EU', customer_language: 'Dutch' }).reply_texts, REPLY_TEXTS.English);
+  for (const texts of Object.values(REPLY_TEXTS)) assert.ok(texts.text_only && texts.agent_unavailable);
+});
+
 test('languages default to English when neither Config nor preset sets them', () => {
   const s = resolveSettings({ region: 'SG' });
   assert.equal(s.staff_language, 'English');
@@ -112,6 +134,9 @@ test('languages default to English when neither Config nor preset sets them', ()
 // ---------------------------------------------------------------- locale parsing
 
 const AMOUNTS = [
+  ['INTL', '12k', 12000, 'USD'],
+  ['INTL', 'USD 20,000', 20000, 'USD'],
+  ['INTL', 'EUR 5.000,50', 5000.5, 'EUR'],
   ['ID', 'Rp 5.000.000', 5000000, 'IDR'],
   ['ID', '5jt', 5000000, 'IDR'],
   ['ID', '10 juta', 10000000, 'IDR'],
@@ -145,6 +170,12 @@ test('parseAmount returns null when there is no number', () => {
   for (const text of ['', null, 'nego', 'to be discussed']) assert.equal(parseAmount(text, settingsFor('ID')), null);
 });
 
+test('Indonesian shorthand only applies with the ID preset', () => {
+  assert.equal(parseAmount('5jt', settingsFor('ID')).value, 5e6);
+  assert.equal(parseAmount('5jt', settingsFor('INTL')).value, 5);
+  assert.equal(parseAmount('750rb', settingsFor('EU')).value, 750);
+});
+
 test('"m" means miliar in Indonesia and million elsewhere', () => {
   assert.equal(parseAmount('2m', settingsFor('ID')).value, 2e9);
   assert.equal(parseAmount('2m', settingsFor('AU')).value, 2e6);
@@ -158,6 +189,8 @@ test('convertToBase uses the preset rates and refuses unknown currencies', () =>
 });
 
 const PHONES = [
+  ['INTL', '+44 7700 900123', '+447700900123'],
+  ['INTL', '07700 900123', '07700900123'],
   ['ID', '0812-3456-7890', '+6281234567890'],
   ['ID', '6281234567890', '+6281234567890'],
   ['ID', '0062 812 3456 7890', '+6281234567890'],
@@ -175,11 +208,16 @@ for (const [region, raw, expected] of PHONES) {
   });
 }
 
+test('the default preset needs phone_country_code for local numbers', () => {
+  assert.equal(normalisePhone('07700 900123', settingsFor('INTL', { phone_country_code: '44' })), '+447700900123');
+});
+
 test('normalisePhone uses a phone_country_code override', () => {
   assert.equal(normalisePhone('0171 1234567', settingsFor('EU', { phone_country_code: '49' })), '+491711234567');
 });
 
 test('formatMoney follows the preset locale and currency display', () => {
+  assert.equal(plain(formatMoney(1234.5, settingsFor('INTL'))), 'USD 1,234.50');
   assert.equal(plain(formatMoney(12500000, settingsFor('ID'))), 'Rp 12.500.000');
   assert.equal(plain(formatMoney(1234.5, settingsFor('SG'))), 'SGD 1,234.50');
   assert.equal(plain(formatMoney(1234.5, settingsFor('AE'))), 'AED 1,234.50');
@@ -206,7 +244,7 @@ for (const [name, wf] of Object.entries(workflows)) {
     const settings = wf.nodes.find((n) => n.name === 'Settings');
     assert.ok(config && settings, 'needs a Config (Set) node and a Settings (Code) node');
     const fields = Object.fromEntries(config.parameters.assignments.assignments.map((a) => [a.name, a.value]));
-    assert.equal(fields.region, 'ID', 'ships configured for Indonesia');
+    assert.equal(fields.region, 'INTL', 'ships with the neutral default preset');
     const next = wf.connections.Config?.main?.[0]?.map((c) => c.node);
     assert.deepEqual(next, ['Settings'], 'Config must feed Settings');
 
@@ -234,6 +272,16 @@ test('workflow 01 normalises a Singapore lead with the SG preset', () => {
   assert.equal(out.json.lead.phone, '+6591234567');
   assert.equal(out.json.lead.budget, 8000);
   assert.equal(out.json.lead.budget_currency, 'SGD');
+});
+
+test('workflow 01 handles a lead with the default preset', () => {
+  const [out] = runCode(codeOf('01-lead-qualification', 'Normalize & Validate'), {
+    input: [{ json: { body: { email: 'sofia@harborpine.example', phone: '+31 6 1234 5678', budget: '12k', message: 'Looking to automate supplier invoices' } } }],
+    nodes: { Settings: [{ json: settingsFor('INTL') }] },
+  });
+  assert.equal(out.json.lead.phone, '+31612345678');
+  assert.equal(out.json.lead.budget, 12000);
+  assert.equal(out.json.lead.budget_currency, 'USD');
 });
 
 test('workflow 01 converts an Indonesian budget quoted in USD to IDR', () => {
@@ -270,6 +318,18 @@ test('workflow 03 checks GST against the SG preset rate', () => {
   const wrong = validateInvoice('SG', invoice({ currency: 'SGD', tax_amount: 100, total_amount: 1100 }));
   assert.equal(wrong.valid, true);
   assert.match(wrong.warnings, /GST rate is 10\.0%, expected 9%/);
+});
+
+test('workflow 03 skips the rate check until tax_rates is set for the default preset', () => {
+  const unset = validateInvoice('INTL', invoice({ currency: 'USD', tax_amount: 100, total_amount: 1100 }));
+  assert.equal(unset.valid, true);
+  assert.equal(unset.warnings, '');
+
+  const [out] = runCode(codeOf('03-invoice-extraction', 'Validate Invoice'), {
+    input: [{ json: { output: invoice({ currency: 'USD', tax_amount: 100, total_amount: 1100 }) } }],
+    nodes: { Settings: [{ json: settingsFor('INTL', { tax_rates: '20' }) }], 'Split PDF Attachments': [{ json: {} }] },
+  });
+  assert.match(out.json.warnings, /VAT\/GST rate is 10\.0%, expected 20%/);
 });
 
 test('workflow 03 checks VAT for the UAE and the tax ID format per region', () => {

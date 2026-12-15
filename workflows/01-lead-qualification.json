@@ -1,14 +1,14 @@
 {
-  "name": "01 - Lead Intake & AI Qualification",
+  "name": "Backroom 01 - Lead Intake & AI Qualification",
   "nodes": [
     {
       "parameters": {
-        "content": "## Lead intake and qualification\nWebsite forms, landing pages and marketplace inquiry forwarders POST to `/webhook/lead-intake` (header auth).\n\n1. Normalise the payload with the region preset from **Config**/**Settings**: phone numbers to E.164 (`0812...` becomes `+62812...` with the Indonesia preset), free-text budgets like \"5jt\", \"Rp 5.000.000\" or \"SGD 5,000\" to the preset currency. Drop bots via a honeypot field.\n2. Answer **202** immediately so the form never waits on the LLM.\n3. Claude Haiku scores fit and intent against a JSON schema. Leads can write in the customer language, English or a mix; reasons come back in the staff language.\n4. Upsert into Postgres `leads` (system of record) and mirror to Google Sheets for the sales admin.\n5. Hot leads ping the sales group, warm leads post silently, failures go to ops for manual review.\n\nEdit **Config** first: `region` picks the preset (ID, SG, AE, AU, EU), and any field left empty uses the preset value. Docs: `docs/01-lead-qualification.md`",
+        "content": "## Lead intake and qualification\nWebsite forms, landing pages and marketplace inquiry forwarders POST to `/webhook/lead-intake` (header auth).\n\n1. Normalise the payload with the region preset from **Config**/**Settings**: phone numbers to E.164 using the default country, free-text budgets like \"12k\", \"EUR 5.000\" or \"SGD 5,000\" to the preset currency. Drop bots via a honeypot field.\n2. Answer **202** immediately so the form never waits on the LLM.\n3. Claude Haiku scores fit and intent against a JSON schema. Leads can write in the customer language, English or a mix; reasons come back in the staff language.\n4. Upsert into Postgres `leads` (system of record) and mirror to Google Sheets for the sales admin.\n5. Hot leads ping the sales group, warm leads post silently, failures go to ops for manual review.\n\nEdit **Config** first: `region` picks the preset (INTL, EU, SG, AE, AU, ID), and any field left empty uses the preset value. Docs: `docs/01-lead-qualification.md`",
         "height": 460,
         "width": 500,
         "color": 5
       },
-      "id": "3acc2e32-ade3-4776-ae84-5c687796ebf1",
+      "id": "369d2687-0690-4e21-a18c-32260447e6be",
       "name": "Note: Overview",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -24,7 +24,7 @@
         "width": 920,
         "color": 7
       },
-      "id": "1bd4181f-9540-479f-a8aa-fe07dcc276d7",
+      "id": "9f8727ac-d73f-4b9f-a40d-d566cd1ab90e",
       "name": "Note: Intake",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -41,7 +41,7 @@
         "responseMode": "responseNode",
         "options": {}
       },
-      "id": "958716e4-60e6-4729-adeb-975ca4701d4e",
+      "id": "26e15e50-d5ab-4a30-a75e-3d0ea66a3717",
       "name": "Lead Webhook",
       "type": "n8n-nodes-base.webhook",
       "typeVersion": 2,
@@ -63,7 +63,7 @@
             {
               "id": "35d462dc-27ad-4559-a263-b4649f1d591f",
               "name": "region",
-              "value": "ID",
+              "value": "INTL",
               "type": "string"
             },
             {
@@ -99,7 +99,7 @@
             {
               "id": "c94a080a-d023-4cd2-af1e-ace5e545edc4",
               "name": "company_context",
-              "value": "We implement workflow automation for SMEs in distribution, F&B, clinics and logistics. Ideal customer: 20-300 staff, owner or operations/finance head, manual admin work in spreadsheets and WhatsApp, budget from Rp 15 juta per project.",
+              "value": "We implement workflow automation for SMEs in distribution, F&B, clinics and logistics. Ideal customer: 20-300 staff, owner or operations/finance head, manual admin work in spreadsheets and WhatsApp, budget from USD 10,000 per project.",
               "type": "string"
             },
             {
@@ -125,7 +125,7 @@
         "options": {},
         "includeOtherFields": true
       },
-      "id": "7cba19ed-82ea-4b3a-a1fb-ceabd8badf07",
+      "id": "bb9ab4fa-5ac2-4a77-ac05-e2e198449cfd",
       "name": "Config",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -136,9 +136,9 @@
     },
     {
       "parameters": {
-        "jsCode": "// <region-lib: PRESETS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\",\n    \"reply_texts\": {\n      \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda. / Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan membalas pesan Anda secepatnya. / Sorry, something went wrong. Our team will reply to you shortly.\"\n    }\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\",\n    \"reply_texts\": {\n      \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n      \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n    }\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'ID').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
+        "jsCode": "// <region-lib: PRESETS REPLY_TEXTS resolveSettings>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nconst PRESETS = {\n  \"INTL\": {\n    \"region_name\": \"international (no specific country)\",\n    \"currency\": \"USD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-US\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"UTC\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT/GST\",\n    \"tax_rates\": [],\n    \"tax_id_name\": \"tax ID\",\n    \"tax_id_pattern\": \"\",\n    \"approval_threshold\": 2000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"USD\": 1,\n      \"EUR\": 1.16,\n      \"GBP\": 1.35,\n      \"SGD\": 0.77,\n      \"AUD\": 0.65,\n      \"AED\": 0.2723,\n      \"IDR\": 0.000061\n    },\n    \"invoice_hints\": \"Documents may be in any language. Read the supplier tax registration number (VAT ID, GST number or similar) if one is printed.\"\n  },\n  \"EU\": {\n    \"region_name\": \"European Union\",\n    \"currency\": \"EUR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"de-DE\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Europe/Brussels\",\n    \"phone_country_code\": \"\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.17,\n      0.19,\n      0.2,\n      0.21,\n      0.22,\n      0.23,\n      0.24,\n      0.25,\n      0.255,\n      0.27\n    ],\n    \"tax_id_name\": \"VAT ID\",\n    \"tax_id_pattern\": \"^[A-Z]{2}[0-9A-Z]{2,13}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"EUR\": 1,\n      \"USD\": 0.86,\n      \"GBP\": 1.16,\n      \"CHF\": 1.07,\n      \"PLN\": 0.235,\n      \"SEK\": 0.09,\n      \"DKK\": 0.134\n    },\n    \"invoice_hints\": \"Documents may be in any EU language. VAT rates differ by country; a reverse-charge invoice shows 0% VAT and a note such as \\\"reverse charge\\\". The supplier VAT ID starts with a two-letter country code. Many countries write \\\"1.234,56\\\" (\\\".\\\" for thousands, \\\",\\\" for decimals).\"\n  },\n  \"SG\": {\n    \"region_name\": \"Singapore\",\n    \"currency\": \"SGD\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-SG\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Singapore\",\n    \"phone_country_code\": \"65\",\n    \"trunk_prefix\": \"\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.09\n    ],\n    \"tax_id_name\": \"GST registration number\",\n    \"tax_id_pattern\": \"^(\\\\d{8,9}[A-Z]|[TSR]\\\\d{2}[A-Z]{2}\\\\d{4}[A-Z]|M[0-9A-Z]\\\\d{7}[A-Z])$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"SGD\": 1,\n      \"USD\": 1.3,\n      \"EUR\": 1.5,\n      \"MYR\": 0.29,\n      \"AUD\": 0.85,\n      \"AED\": 0.35,\n      \"IDR\": 0.00008\n    },\n    \"invoice_hints\": \"Documents are usually in English. GST is 9% for most supplies; a tax invoice from a GST-registered supplier shows its GST registration number, which is often the UEN. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AE\": {\n    \"region_name\": \"United Arab Emirates\",\n    \"currency\": \"AED\",\n    \"currency_display\": \"code\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AE\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Asia/Dubai\",\n    \"phone_country_code\": \"971\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"VAT\",\n    \"tax_rates\": [\n      0.05\n    ],\n    \"tax_id_name\": \"TRN\",\n    \"tax_id_pattern\": \"^\\\\d{15}$\",\n    \"approval_threshold\": 20000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AED\": 1,\n      \"USD\": 3.6725,\n      \"EUR\": 4.3,\n      \"SAR\": 0.98,\n      \"INR\": 0.042,\n      \"SGD\": 2.85,\n      \"AUD\": 2.4\n    },\n    \"invoice_hints\": \"Documents are often bilingual English and Arabic; read the English text where both exist. VAT is 5%; a tax invoice shows the supplier TRN (15 digits). Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"AU\": {\n    \"region_name\": \"Australia\",\n    \"currency\": \"AUD\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 2,\n    \"locale\": \"en-AU\",\n    \"decimal_separator\": \".\",\n    \"timezone\": \"Australia/Sydney\",\n    \"phone_country_code\": \"61\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"English\",\n    \"tax_name\": \"GST\",\n    \"tax_rates\": [\n      0.1\n    ],\n    \"tax_id_name\": \"ABN\",\n    \"tax_id_pattern\": \"^\\\\d{11}$\",\n    \"approval_threshold\": 5000,\n    \"amount_tolerance\": 1,\n    \"amount_units\": {\n      \"k\": 1000,\n      \"m\": 1000000,\n      \"mn\": 1000000,\n      \"mil\": 1000000,\n      \"million\": 1000000,\n      \"bn\": 1000000000,\n      \"billion\": 1000000000\n    },\n    \"fx_rates\": {\n      \"AUD\": 1,\n      \"USD\": 1.53,\n      \"EUR\": 1.78,\n      \"NZD\": 0.91,\n      \"SGD\": 1.18,\n      \"GBP\": 2.05\n    },\n    \"invoice_hints\": \"Documents are in English. GST is 10%; a tax invoice shows the supplier ABN (11 digits). Totals marked \\\"inc. GST\\\" already include it, and the GST is then one eleventh of the total. Amounts use \\\",\\\" for thousands and \\\".\\\" for decimals.\"\n  },\n  \"ID\": {\n    \"region_name\": \"Indonesia\",\n    \"currency\": \"IDR\",\n    \"currency_display\": \"symbol\",\n    \"currency_decimals\": 0,\n    \"locale\": \"id-ID\",\n    \"decimal_separator\": \",\",\n    \"timezone\": \"Asia/Jakarta\",\n    \"phone_country_code\": \"62\",\n    \"trunk_prefix\": \"0\",\n    \"staff_language\": \"English\",\n    \"customer_language\": \"Bahasa Indonesia\",\n    \"tax_name\": \"PPN\",\n    \"tax_rates\": [\n      0.11,\n      0.12\n    ],\n    \"tax_id_name\": \"NPWP\",\n    \"tax_id_pattern\": \"^(\\\\d{15}|\\\\d{16})$\",\n    \"approval_threshold\": 10000000,\n    \"amount_tolerance\": 1000,\n    \"amount_units\": {\n      \"rb\": 1000,\n      \"ribu\": 1000,\n      \"k\": 1000,\n      \"jt\": 1000000,\n      \"juta\": 1000000,\n      \"m\": 1000000000,\n      \"miliar\": 1000000000,\n      \"milyar\": 1000000000\n    },\n    \"fx_rates\": {\n      \"IDR\": 1,\n      \"USD\": 16300,\n      \"SGD\": 12600,\n      \"MYR\": 3700,\n      \"AUD\": 10700,\n      \"AED\": 4440,\n      \"EUR\": 18900\n    },\n    \"invoice_hints\": \"Documents are in Bahasa Indonesia or English. \\\"Rp 1.250.000,00\\\" means one million two hundred fifty thousand: \\\".\\\" groups thousands and \\\",\\\" marks decimals. PPN is VAT, DPP is the taxable base (subtotal), \\\"Jumlah\\\"/\\\"Total\\\"/\\\"Grand Total\\\" is the total, \\\"Jatuh tempo\\\" is the due date. The tax ID is the NPWP; the Faktur Pajak serial is the tax invoice number. \\\"Penawaran Harga\\\" is a quotation, not a bill.\"\n  }\n};\n\nconst REPLY_TEXTS = {\n  \"English\": {\n    \"text_only\": \"Thanks! I can only read text messages for now, please type your question.\",\n    \"agent_unavailable\": \"Sorry, something went wrong on our side. Our team will reply to you shortly.\"\n  },\n  \"Bahasa Indonesia\": {\n    \"text_only\": \"Terima kasih! Saat ini saya hanya bisa membaca pesan teks. Silakan ketik pertanyaan Anda.\",\n    \"agent_unavailable\": \"Maaf, ada kendala di sistem kami. Tim kami akan segera membalas pesan Anda.\"\n  },\n  \"Arabic\": {\n    \"text_only\": \"شكراً لك! يمكنني قراءة الرسائل النصية فقط حالياً، يرجى كتابة سؤالك.\",\n    \"agent_unavailable\": \"عذراً، حدث خطأ لدينا. سيرد عليك فريقنا قريباً.\"\n  }\n};\n\nfunction resolveSettings(config) {\n  const region = String(config.region || 'INTL').trim().toUpperCase();\n  const preset = PRESETS[region];\n  if (!preset) throw new Error('Unknown region \"' + region + '\". Use one of: ' + Object.keys(PRESETS).join(', '));\n  const given = (key) => config[key] !== undefined && config[key] !== null && String(config[key]).trim() !== '';\n  const settings = { ...preset, region, fx_rates: { ...preset.fx_rates } };\n  for (const key of ['currency', 'locale', 'decimal_separator', 'timezone', 'phone_country_code', 'staff_language', 'customer_language']) {\n    if (given(key)) settings[key] = String(config[key]).trim();\n  }\n  for (const key of ['currency_decimals', 'approval_threshold', 'amount_tolerance']) {\n    if (given(key)) settings[key] = Number(config[key]);\n  }\n  if (given('tax_rates')) {\n    settings.tax_rates = String(config.tax_rates)\n      .split(',')\n      .map((r) => Number(r.trim()))\n      .filter((r) => Number.isFinite(r) && r >= 0)\n      .map((r) => (r >= 1 ? r / 100 : r));\n  }\n  if (given('fx_rates')) {\n    for (const pair of String(config.fx_rates).split(',')) {\n      const [code, rate] = pair.split(':').map((s) => s.trim());\n      if (code && Number(rate) > 0) settings.fx_rates[code.toUpperCase()] = Number(rate);\n    }\n  }\n  settings.currency = settings.currency.toUpperCase();\n  settings.fx_rates[settings.currency] = 1;\n  settings.staff_language = settings.staff_language || 'English';\n  settings.customer_language = settings.customer_language || 'English';\n  settings.reply_texts = REPLY_TEXTS[settings.customer_language] ?? REPLY_TEXTS.English;\n  return settings;\n}\n// </region-lib>\n\nconst settings = resolveSettings($('Config').first().json);\nreturn $input.all().map((item, index) => ({\n  json: { ...item.json, ...settings },\n  ...(item.binary ? { binary: item.binary } : {}),\n  pairedItem: { item: index },\n}));"
       },
-      "id": "ac6bc251-38d8-4385-a9ab-d0b4c3f42ef0",
+      "id": "14b74e52-b1bc-4a91-a884-8ce09ca5e603",
       "name": "Settings",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -151,7 +151,7 @@
       "parameters": {
         "jsCode": "// Reject junk here so it never costs LLM tokens.\n// <region-lib: parseAmount convertToBase normalisePhone>\n// Copied from lib/region.mjs by `npm run sync:region`. Edit the lib, not this block.\nfunction parseAmount(raw, settings) {\n  const text = String(raw ?? '').trim().toLowerCase();\n  if (!text) return null;\n  const hints = [\n    ['IDR', /\\brp\\.?|\\bidr\\b/],\n    ['SGD', /s\\$|\\bsgd\\b/],\n    ['AUD', /a\\$|\\baud\\b/],\n    ['AED', /\\baed\\b|\\bdhs?\\b|\\bdirhams?\\b/],\n    ['EUR', /€|\\beur\\b|\\beuros?\\b/],\n    ['USD', /us\\$|\\busd\\b|\\$|\\bdollars?\\b/],\n  ];\n  const currency = (hints.find(([, re]) => re.test(text)) ?? [settings.currency])[0];\n  const stripped = text.replace(/us\\$|s\\$|a\\$|\\$|€|\\brp\\.?|\\b(idr|sgd|aud|aed|eur|euros?|usd|dollars?|dhs?|dirhams?)\\b/g, ' ');\n  const m = stripped.match(/(\\d[\\d.,]*)(?:\\s*-\\s*\\d[\\d.,]*)?\\s*([a-z]+)?/);\n  if (!m) return null;\n\n  let num = m[1].replace(/[.,]$/, '');\n  const hasDot = num.includes('.');\n  const hasComma = num.includes(',');\n  if (hasDot && hasComma) {\n    const decimal = num.lastIndexOf('.') > num.lastIndexOf(',') ? '.' : ',';\n    num = num.split(decimal === '.' ? ',' : '.').join('').replace(',', '.');\n  } else if (hasDot || hasComma) {\n    const sep = hasDot ? '.' : ',';\n    const parts = num.split(sep);\n    const isDecimal = parts.length === 2 && (sep === settings.decimal_separator || parts[1].length !== 3);\n    num = isDecimal ? parts.join('.') : parts.join('');\n  }\n  let value = Number(num);\n  if (!Number.isFinite(value)) return null;\n  const unit = m[2] && settings.amount_units[m[2]];\n  if (unit) value *= unit;\n  return { value, currency };\n}\n\nfunction convertToBase(value, currency, settings) {\n  const rate = settings.fx_rates[String(currency || '').toUpperCase()];\n  if (typeof value !== 'number' || !Number.isFinite(value) || !rate) return null;\n  return Math.round(value * rate * 100) / 100;\n}\n\nfunction normalisePhone(raw, settings) {\n  let p = String(raw ?? '').replace(/[^\\d+]/g, '');\n  if (!p) return null;\n  if (p.startsWith('00')) p = '+' + p.slice(2);\n  if (p.startsWith('+')) return p;\n  const cc = String(settings.phone_country_code || '');\n  if (!cc) return p;\n  if (p.startsWith(cc) && p.length >= cc.length + 7) return '+' + p;\n  if (settings.trunk_prefix && p.startsWith(settings.trunk_prefix)) p = p.slice(settings.trunk_prefix.length);\n  return '+' + cc + p;\n}\n// </region-lib>\n\nconst settings = $('Settings').first().json;\nconst FREE_DOMAINS = new Set(['gmail.com', 'googlemail.com', 'yahoo.com', 'yahoo.co.id', 'hotmail.com', 'outlook.com', 'live.com', 'icloud.com', 'ymail.com', 'gmx.de', 'web.de', 'bigpond.com']);\nconst clean = (v, max = 300) => String(v ?? '').replace(/\\s+/g, ' ').trim().slice(0, max);\n\nreturn $input.all().map((item, index) => {\n  const body = item.json.body ?? {};\n  const email = clean(body.email, 254).toLowerCase();\n  const phone = normalisePhone(clean(body.phone ?? body.whatsapp, 30), settings);\n  const message = clean(body.message, 4000);\n  const budget = parseAmount(clean(body.budget, 80), settings);\n  const errors = [];\n\n  if (!email && !phone) errors.push('email or WhatsApp number is required');\n  if (email && !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]{2,}$/.test(email)) errors.push('email is invalid');\n  if (clean(body.website)) errors.push('honeypot field was filled');\n  if (message.length < 5) errors.push('message is too short');\n\n  const domain = email.split('@')[1] ?? '';\n  return {\n    json: {\n      valid: errors.length === 0,\n      errors,\n      lead: {\n        name: clean(body.name, 120),\n        email: email || null,\n        phone,\n        is_free_email: FREE_DOMAINS.has(domain),\n        company: clean(body.company, 160),\n        role: clean(body.role, 120),\n        city: clean(body.city, 80),\n        budget_raw: clean(body.budget, 80),\n        budget: budget ? convertToBase(budget.value, budget.currency, settings) : null,\n        budget_currency: settings.currency,\n        message,\n        source: clean(body.source, 60) || 'website',\n        received_at: new Date().toISOString(),\n      },\n    },\n    pairedItem: { item: index },\n  };\n});"
       },
-      "id": "1b3c3989-70c6-4576-a0e8-1d668d264a2d",
+      "id": "1cea6453-274d-499e-a671-8f3d16f65f32",
       "name": "Normalize & Validate",
       "type": "n8n-nodes-base.code",
       "typeVersion": 2,
@@ -186,7 +186,7 @@
         "looseTypeValidation": true,
         "options": {}
       },
-      "id": "32aa4e4d-a1f5-4fa6-a947-67db0a715a17",
+      "id": "0b5c710c-1c22-42d4-abb3-0c33f8edae7d",
       "name": "Valid?",
       "type": "n8n-nodes-base.if",
       "typeVersion": 2.2,
@@ -203,7 +203,7 @@
           "responseCode": 422
         }
       },
-      "id": "ea2110e6-2c1f-437a-a975-15b3ce665e2b",
+      "id": "2bd26a15-c04a-4fb8-a61a-dbe99aea45e8",
       "name": "Respond 422",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -220,7 +220,7 @@
           "responseCode": 202
         }
       },
-      "id": "39659ea0-438d-42be-ada8-a1a97bcee541",
+      "id": "ce9679b9-9a25-41a8-a610-0db40967ce8e",
       "name": "Respond 202",
       "type": "n8n-nodes-base.respondToWebhook",
       "typeVersion": 1.1,
@@ -236,7 +236,7 @@
         "width": 520,
         "color": 7
       },
-      "id": "a4ff8e29-df29-43f7-abc3-e83b92e3b5d8",
+      "id": "69972a24-f64f-4444-a9df-790c1d8eae53",
       "name": "Note: Scoring",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -253,12 +253,12 @@
         "messages": {
           "messageValues": [
             {
-              "message": "=You qualify inbound B2B leads for a small business in {{ $('Settings').first().json.region_name }}. Leads may write in {{ $('Settings').first().json.customer_language }}, English or a mix; read any of them. Use ONLY the information provided and do not invent facts about the sender's company.\n\nScore 0-100:\n- Fit (0-50): company size, industry and the sender's role compared with the ideal customer profile in the company context. Owners, directors and operations/finance heads score higher. A free email domain lowers confidence but does not disqualify; many small businesses run on Gmail.\n- Intent (0-50): a concrete problem, a timeline, a budget, or a request for a quotation, demo or meeting scores high. Vague curiosity scores low.\n\nTiers: hot >= 70, warm 40-69, cold < 40.\nJob applications, vendor or SEO pitches, and spam are always cold with a score of 10 or lower.\nbudget is already converted to {{ $('Settings').first().json.currency }} by the workflow (null if none was stated); do not re-interpret it.\nWrite reasons and next_step in {{ $('Settings').first().json.staff_language }}, at most 3 short reasons."
+              "message": "=You qualify inbound B2B leads for a small business (market: {{ $('Settings').first().json.region_name }}). Leads may write in {{ $('Settings').first().json.customer_language }}, English or a mix; read any of them. Use ONLY the information provided and do not invent facts about the sender's company.\n\nScore 0-100:\n- Fit (0-50): company size, industry and the sender's role compared with the ideal customer profile in the company context. Owners, directors and operations/finance heads score higher. A free email domain lowers confidence but does not disqualify; many small businesses run on Gmail.\n- Intent (0-50): a concrete problem, a timeline, a budget, or a request for a quotation, demo or meeting scores high. Vague curiosity scores low.\n\nTiers: hot >= 70, warm 40-69, cold < 40.\nJob applications, vendor or SEO pitches, and spam are always cold with a score of 10 or lower.\nbudget is already converted to {{ $('Settings').first().json.currency }} by the workflow (null if none was stated); do not re-interpret it.\nWrite reasons and next_step in {{ $('Settings').first().json.staff_language }}, at most 3 short reasons."
             }
           ]
         }
       },
-      "id": "87fb93df-203c-4d30-a9b8-bac00e84196f",
+      "id": "a2fe6508-8f81-4ee6-abda-d2fe5f596085",
       "name": "Qualify Lead (LLM)",
       "type": "@n8n/n8n-nodes-langchain.chainLlm",
       "typeVersion": 1.5,
@@ -283,7 +283,7 @@
           "maxTokensToSample": 1024
         }
       },
-      "id": "1017723d-41fe-402a-a9eb-f718cd5feaf0",
+      "id": "43d173ca-ff8e-416d-a7f2-ed8f04e6dce3",
       "name": "Claude Haiku",
       "type": "@n8n/n8n-nodes-langchain.lmChatAnthropic",
       "typeVersion": 1.3,
@@ -302,7 +302,7 @@
         "schemaType": "manual",
         "inputSchema": "{\n  \"type\": \"object\",\n  \"properties\": {\n    \"score\": {\n      \"type\": \"integer\",\n      \"minimum\": 0,\n      \"maximum\": 100\n    },\n    \"tier\": {\n      \"type\": \"string\",\n      \"enum\": [\n        \"hot\",\n        \"warm\",\n        \"cold\"\n      ]\n    },\n    \"detected_language\": {\n      \"type\": \"string\",\n      \"description\": \"ISO 639-1 code of the message language, or \\\"mixed\\\"\"\n    },\n    \"intent\": {\n      \"type\": \"string\",\n      \"description\": \"One line: what the lead wants\"\n    },\n    \"reasons\": {\n      \"type\": \"array\",\n      \"items\": {\n        \"type\": \"string\"\n      },\n      \"maxItems\": 3\n    },\n    \"next_step\": {\n      \"type\": \"string\"\n    }\n  },\n  \"required\": [\n    \"score\",\n    \"tier\",\n    \"detected_language\",\n    \"intent\",\n    \"reasons\",\n    \"next_step\"\n  ],\n  \"additionalProperties\": false\n}"
       },
-      "id": "e723349b-93f8-4a5b-ae40-f514442ac201",
+      "id": "7c512812-b705-416c-a111-39543144193f",
       "name": "Lead Score Schema",
       "type": "@n8n/n8n-nodes-langchain.outputParserStructured",
       "typeVersion": 1.2,
@@ -415,7 +415,7 @@
         },
         "options": {}
       },
-      "id": "2ff88a5e-ed12-47e1-a885-8b3bb98c110b",
+      "id": "a212a2fd-94bd-4381-a51b-fbd8a4d0dc9d",
       "name": "Build CRM Record",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -528,7 +528,7 @@
         },
         "options": {}
       },
-      "id": "b438e3dd-acda-4118-a714-4f4f404894a0",
+      "id": "b945ab64-c118-43f9-ae25-31fc2e7041a0",
       "name": "Fallback: Needs Review",
       "type": "n8n-nodes-base.set",
       "typeVersion": 3.4,
@@ -544,7 +544,7 @@
         "width": 480,
         "color": 7
       },
-      "id": "b39b15ac-2c0b-4462-a27b-30a935d8bc37",
+      "id": "d030c64e-5885-484f-ae22-bddea1b47433",
       "name": "Note: Persist",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -561,7 +561,7 @@
           "queryReplacement": "={{ [ $json.email ?? null, $json.phone ?? null, $json.name ?? null, $json.company ?? null, $json.role ?? null, $json.city ?? null, $json.source ?? null, $json.message ?? null, $json.budget ?? null, $json.budget_currency ?? null, $json.score ?? null, $json.tier, $json.reasons ?? null, $json.next_step ?? null, $json.scored_by, $json.received_at ] }}"
         }
       },
-      "id": "95f9bc1e-57a4-4b78-a189-b6a3607b9f61",
+      "id": "f0837362-1748-4958-ae56-df00f139f9a3",
       "name": "Upsert Lead (Postgres)",
       "type": "n8n-nodes-base.postgres",
       "typeVersion": 2.5,
@@ -599,7 +599,7 @@
         },
         "options": {}
       },
-      "id": "d22ca9ba-cc3c-4e14-a46d-336aef3f84a9",
+      "id": "a7b63bee-7619-4c82-ac1b-968ddbb4a30e",
       "name": "Mirror to Google Sheets",
       "type": "n8n-nodes-base.googleSheets",
       "typeVersion": 4.5,
@@ -621,7 +621,7 @@
         "width": 560,
         "color": 7
       },
-      "id": "decd44ee-7c2f-46d1-aef7-5c0086115028",
+      "id": "bbdaa9db-93f3-44aa-adbb-d9e5cdc92299",
       "name": "Note: Route",
       "type": "n8n-nodes-base.stickyNote",
       "typeVersion": 1,
@@ -714,7 +714,7 @@
           "renameFallbackOutput": "cold"
         }
       },
-      "id": "0b57f932-90e6-472a-aad5-63b5c33037a3",
+      "id": "2e8b4475-96d0-4296-a7fb-50738cd01ac8",
       "name": "Route by Tier",
       "type": "n8n-nodes-base.switch",
       "typeVersion": 3.2,
@@ -731,7 +731,7 @@
           "appendAttribution": false
         }
       },
-      "id": "49ebe2cb-21c5-4773-a195-9db37c4c6af6",
+      "id": "21fb5071-b215-4f99-ab14-1d6412966045",
       "name": "Telegram: Hot Lead",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -757,7 +757,7 @@
           "disable_notification": true
         }
       },
-      "id": "d5bc640d-03f3-4f98-a4c5-590d0a1e15bf",
+      "id": "efb25e75-3d6e-400a-a1de-ef9e1f097e5b",
       "name": "Telegram: Warm Lead (silent)",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -782,7 +782,7 @@
           "appendAttribution": false
         }
       },
-      "id": "8b09888f-98a0-475d-a559-3feb09feb5cf",
+      "id": "6a53cc19-20a4-499d-a0ee-889dafea7a7e",
       "name": "Telegram: Needs Review",
       "type": "n8n-nodes-base.telegram",
       "typeVersion": 1.2,
@@ -801,7 +801,7 @@
     },
     {
       "parameters": {},
-      "id": "17dc4b05-d759-48b3-aaf2-1eb81bdaac97",
+      "id": "c42c1bcd-21bf-44fd-a67d-da3c0fa1ce6c",
       "name": "Cold: Store Only",
       "type": "n8n-nodes-base.noOp",
       "typeVersion": 1,

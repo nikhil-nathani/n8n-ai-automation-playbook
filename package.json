@@ -2,7 +2,7 @@
   "name": "n8n-ai-automation-playbook",
   "version": "1.0.0",
   "private": true,
-  "description": "Importable n8n + LLM workflows for a small-business back office (WhatsApp-first intake, invoice extraction, approvals) with region presets and a queue-mode self-hosting stack.",
+  "description": "Backroom: an n8n + LLM back office for small businesses. WhatsApp-first intake, invoice extraction, approvals and region presets (EU, SG, UAE, AU, ID), with a queue-mode self-hosting stack.",
   "type": "module",
   "scripts": {
     "validate": "node scripts/validate-workflows.mjs",
